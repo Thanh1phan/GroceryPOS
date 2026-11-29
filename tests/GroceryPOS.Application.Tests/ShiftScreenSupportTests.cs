@@ -76,6 +76,41 @@ public class ShiftScreenSupportTests
     }
 
     [Fact]
+    public void Sheet_refresh_keeps_counts_updates_expected_and_sends_it_with_the_request()
+    {
+        var sheet = new CashCountSheet(Summary(expected: 1_000_000));
+        sheet.SetCount(500_000, 2);
+        Assert.Equal(1_000_000m, sheet.BuildRequest().Value.ExpectedCash);
+        var changes = 0;
+        sheet.Changed += (_, _) => changes++;
+
+        Assert.False(sheet.RefreshShift(Summary(expected: 1_000_000)));
+        Assert.True(sheet.RefreshShift(Summary(expected: 1_040_000)));
+
+        Assert.Equal(2, changes);
+        Assert.Equal(1_000_000m, sheet.Counted);
+        Assert.Equal(-40_000m, sheet.Variance);
+        Assert.Contains("ghi chú", sheet.Blocker);
+        sheet.SetNote("Khách trả sau");
+        Assert.Equal(1_040_000m, sheet.BuildRequest().Value.ExpectedCash);
+        Assert.Throws<ArgumentException>(() => sheet.RefreshShift(Summary() with { ShiftId = 99 }));
+    }
+
+    [Fact]
+    public void Cash_draft_refresh_uses_the_new_drawer_balance()
+    {
+        var draft = new CashMovementDraft(200_000, CashMovementType.PayOut);
+        draft.SetAmount(150_000);
+        draft.SetReason("Chi vặt");
+        Assert.True(draft.CanSave);
+
+        draft.RefreshDrawer(120_000);
+
+        Assert.Equal("Trong két chỉ còn 120.000 ₫.", draft.AmountError);
+        Assert.Equal(-30_000m, draft.DrawerAfter);
+    }
+
+    [Fact]
     public void Sheet_blocks_untouched_count_and_cash_left_above_counted()
     {
         var sheet = new CashCountSheet(Summary(expected: 300_000));

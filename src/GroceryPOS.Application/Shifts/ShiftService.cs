@@ -231,6 +231,11 @@ public sealed class ShiftService : IShiftService
 
             var now = _clock.GetUtcNow();
             var totals = await ComputeTotalsAsync(shift, now, cancellationToken);
+            if (request.ExpectedCash is { } seen && shift.ExpectedCashWith(totals) is var current && current != seen)
+            {
+                return ShiftErrors.ExpectedCashChanged(seen, current);
+            }
+
             shift.Close(totals, counted, request.CashLeftInDrawer, request.Note, now, session.UserId, _options.ShiftVarianceNoteThreshold);
         }
         catch (DomainException ex)

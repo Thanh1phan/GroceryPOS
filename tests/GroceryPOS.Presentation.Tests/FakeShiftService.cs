@@ -24,14 +24,36 @@ internal sealed class FakeShiftService : IShiftService
         return Task.FromResult(FailCurrentWith is { } e ? Result.Failure<CurrentShiftDto>(e) : Result.Success(Current));
     }
 
-    public Task<Result<ShiftSummaryDto>> OpenAsync(OpenShiftRequest request, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("The open-shift dialog opens on its own.");
+    /// <summary>Answers of the dialogs' save calls (failing with "not configured" when unset).</summary>
+    public Func<OpenShiftRequest, Result<ShiftSummaryDto>>? OnOpen { get; set; }
+    public Func<CashMovementRequest, Result<ShiftSummaryDto>>? OnCashMovement { get; set; }
+    public Func<CloseShiftRequest, Result<ShiftSummaryDto>>? OnClose { get; set; }
+    public List<OpenShiftRequest> Opens { get; } = new();
+    public List<CashMovementRequest> CashMovements { get; } = new();
+    public List<CloseShiftRequest> Closes { get; } = new();
 
-    public Task<Result<ShiftSummaryDto>> RecordCashMovementAsync(CashMovementRequest request, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("The cash movement dialog saves on its own.");
+    public Task<Result<ShiftSummaryDto>> OpenAsync(OpenShiftRequest request, CancellationToken cancellationToken = default)
+    {
+        Opens.Add(request);
+        Calls.Add("open");
+        return Task.FromResult(OnOpen?.Invoke(request) ?? NotConfigured());
+    }
 
-    public Task<Result<ShiftSummaryDto>> CloseAsync(CloseShiftRequest request, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("The close-shift dialog closes on its own.");
+    public Task<Result<ShiftSummaryDto>> RecordCashMovementAsync(CashMovementRequest request, CancellationToken cancellationToken = default)
+    {
+        CashMovements.Add(request);
+        Calls.Add("cash");
+        return Task.FromResult(OnCashMovement?.Invoke(request) ?? NotConfigured());
+    }
+
+    public Task<Result<ShiftSummaryDto>> CloseAsync(CloseShiftRequest request, CancellationToken cancellationToken = default)
+    {
+        Closes.Add(request);
+        Calls.Add("close");
+        return Task.FromResult(OnClose?.Invoke(request) ?? NotConfigured());
+    }
+
+    private static Result<ShiftSummaryDto> NotConfigured() => Result.Failure<ShiftSummaryDto>(new Error("test", "not configured"));
 
     public Task<Result<ShiftSummaryDto>> GetSummaryAsync(int shiftId, CancellationToken cancellationToken = default)
     {

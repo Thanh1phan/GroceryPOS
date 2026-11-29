@@ -41,6 +41,9 @@ public static class DependencyInjection
         services.AddTransient<PurchasePresenter>();
         services.AddTransient<SupplierDebtPresenter>();
         services.AddTransient<ShiftPresenter>();
+        services.AddTransient<OpenShiftPresenter>();
+        services.AddTransient<CashMovementPresenter>();
+        services.AddTransient<CloseShiftPresenter>();
         services.AddTransient<SettingsPresenter>();
         services.AddTransient<BackupPresenter>();
         services.AddTransient<AuditLogPresenter>();

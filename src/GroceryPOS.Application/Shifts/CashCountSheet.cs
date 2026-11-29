@@ -43,7 +43,7 @@ public sealed class CashCountSheet
     /// <summary>Raised whenever a count, the mode, the cash left or the note changes.</summary>
     public event EventHandler? Changed;
 
-    public ShiftSummaryDto Shift { get; }
+    public ShiftSummaryDto Shift { get; private set; }
 
     public decimal VarianceNoteThreshold { get; }
 
@@ -165,6 +165,24 @@ public sealed class CashCountSheet
         OnChanged();
     }
 
+    /// <summary>
+    /// Replaces the shift with a fresh copy of the same open shift (new sales, refunds or pay-outs since the sheet was
+    /// opened) keeping everything counted; true when the expected cash changed.
+    /// </summary>
+    public bool RefreshShift(ShiftSummaryDto shift)
+    {
+        ArgumentNullException.ThrowIfNull(shift);
+        if (shift.ShiftId != Shift.ShiftId)
+        {
+            throw new ArgumentException("The count sheet belongs to another shift.", nameof(shift));
+        }
+
+        var changed = shift.ExpectedCash != Shift.ExpectedCash;
+        Shift = shift;
+        OnChanged();
+        return changed;
+    }
+
     /// <summary>Resets every count to zero (keeps the mode, cash left and note).</summary>
     public void Clear()
     {
@@ -190,8 +208,9 @@ public sealed class CashCountSheet
                 Shift.ShiftId,
                 Notes: _notes.Where(n => n.Value > 0).ToDictionary(n => n.Key, n => n.Value),
                 CashLeftInDrawer: _cashLeftInDrawer,
-                Note: Note)
-            : new CloseShiftRequest(Shift.ShiftId, CountedCash: _typedTotal, CashLeftInDrawer: _cashLeftInDrawer, Note: Note);
+                Note: Note,
+                ExpectedCash: Expected)
+            : new CloseShiftRequest(Shift.ShiftId, CountedCash: _typedTotal, CashLeftInDrawer: _cashLeftInDrawer, Note: Note, ExpectedCash: Expected);
     }
 
     private void OnChanged() => Changed?.Invoke(this, EventArgs.Empty);

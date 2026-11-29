@@ -233,6 +233,26 @@ public class ShiftServiceTests
     }
 
     [Fact]
+    public async Task Close_refuses_when_the_expected_cash_changed_after_counting()
+    {
+        SignInCashier();
+        var shift = await OpenAsync(500_000);
+        var seen = shift.ExpectedCash; // 500.000 when the count sheet opened
+        await SellAsync(1, new PaymentInput(PaymentMethod.Cash, 35_000)); // cash sale while counting
+
+        var stale = await CreateSut().CloseAsync(new CloseShiftRequest(shift.ShiftId, CountedCash: 500_000, ExpectedCash: seen));
+
+        Assert.Equal(ShiftErrors.ExpectedCashChangedCode, stale.Error.Code);
+        Assert.Contains("từ 500.000 ₫ thành 535.000 ₫", stale.Error.Message);
+        Assert.True(_shifts.All[0].IsOpen);
+        Assert.DoesNotContain(AuditActions.ShiftClosed, _audit.Actions);
+
+        var fresh = await CreateSut().CloseAsync(new CloseShiftRequest(shift.ShiftId, CountedCash: 535_000, ExpectedCash: 535_000));
+        Assert.True(fresh.IsSuccess);
+        Assert.Equal(0m, fresh.Value.Variance);
+    }
+
+    [Fact]
     public async Task Close_rejects_mismatched_count_and_unexplained_variance()
     {
         SignInCashier();

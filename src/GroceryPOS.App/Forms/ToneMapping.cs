@@ -1,6 +1,7 @@
 using GroceryPOS.App.Forms.Pos;
 using GroceryPOS.Presentation.Mvp;
 using GroceryPOS.UI.Controls.Display.Core;
+using GroceryPOS.UI.Controls.Forms;
 
 namespace GroceryPOS.App.Forms;
 
@@ -24,5 +25,15 @@ internal static class ToneMapping
         Tone.Warning => BadgeKind.Warning,
         Tone.Danger => BadgeKind.Danger,
         _ => BadgeKind.Neutral,
+    };
+
+    public static NoteTone ToNoteTone(this Tone tone) => tone switch
+    {
+        Tone.Muted => NoteTone.Muted,
+        Tone.Info => NoteTone.Primary,
+        Tone.Success => NoteTone.Success,
+        Tone.Warning => NoteTone.Warning,
+        Tone.Danger => NoteTone.Danger,
+        _ => NoteTone.Normal,
     };
 }

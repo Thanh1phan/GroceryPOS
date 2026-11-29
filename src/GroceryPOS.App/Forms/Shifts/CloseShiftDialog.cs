@@ -1,32 +1,35 @@
 using System.Globalization;
 using GroceryPOS.Application.Formatting;
-using GroceryPOS.Application.Sales;
 using GroceryPOS.Application.Shifts;
+using GroceryPOS.Presentation.Mvp;
+using GroceryPOS.Presentation.Shifts;
 using GroceryPOS.UI.Controls.Buttons;
 using GroceryPOS.UI.Controls.Display;
 using GroceryPOS.UI.Controls.Display.Core;
 using GroceryPOS.UI.Controls.Forms;
 using GroceryPOS.UI.Controls.Inputs;
 using GroceryPOS.UI.Controls.Theming;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace GroceryPOS.App.Forms.Shifts;
 
 /// <summary>
 /// Kết ca: count sheet by denomination (or one typed total), live variance against the system's expected cash,
-/// cash left for the next shift and the hand-over amount. The state lives in the tested <see cref="CashCountSheet"/>;
-/// "Kết ca" stays disabled while the sheet has a blocker. Enter moves down the count sheet (Ctrl+S closes the shift),
-/// and closing the window after counting asks first. On success <see cref="ClosedShift"/> holds the frozen report.
+/// cash left for the next shift and the hand-over amount. Passive MVP view of <see cref="CloseShiftPresenter"/>; the
+/// state lives in its <see cref="CashCountSheet"/>. "Kết ca" stays disabled while the sheet has a blocker. Enter moves
+/// down the count sheet (Ctrl+S closes the shift), and closing the window after counting asks first. On success
+/// <see cref="ClosedShift"/> holds the frozen report.
 /// </summary>
-internal sealed class CloseShiftDialog : BaseEditDialog
+internal sealed class CloseShiftDialog : BaseEditDialog, ICloseShiftView
 {
     private const int BodyWidth = 752;
     private const int SheetWidth = 380;
     private const int SummaryX = 408;
     private const int SummaryWidth = BodyWidth - SummaryX;
 
-    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly CloseShiftPresenter _presenter;
     private readonly CashCountSheet _sheet;
+    private readonly FormNote _header;
+    private readonly Label _expected;
     private readonly Dictionary<decimal, ModernNumericBox> _countBoxes = new();
     private readonly Dictionary<decimal, Label> _amountLabels = new();
     private readonly ModernSegmentedControl _mode;
@@ -42,18 +45,15 @@ internal sealed class CloseShiftDialog : BaseEditDialog
     private readonly FormNote _blocker;
     private bool _syncing;
 
-    public CloseShiftDialog(IServiceScopeFactory scopeFactory, ShiftSummaryDto shift, SalesOptions options, bool closingForSomeoneElse)
-        : base(closingForSomeoneElse ? $"Kết ca hộ – {shift.Code} ({shift.UserName})" : $"Kết ca {shift.Code}", contentWidth: BodyWidth)
+    public CloseShiftDialog(CloseShiftPresenter presenter)
+        : base(presenter.Title, contentWidth: BodyWidth)
     {
-        _scopeFactory = scopeFactory;
-        _sheet = new CashCountSheet(shift, options);
-        SaveText = closingForSomeoneElse ? "Kết ca hộ" : "Kết ca";
+        _presenter = presenter;
+        _sheet = presenter.Sheet;
+        SaveText = presenter.SaveText;
         AcceptButton = null; // Enter walks down the count sheet instead of closing the shift
 
-        AddNote(
-            $"Thu ngân: {shift.UserName}  ·  Mở ca: {shift.OpenedAt.ToOffset(options.StoreUtcOffset).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)}  ·  " +
-            $"{shift.Totals.SalesCount} HĐ  ·  Doanh thu thuần {Vnd.Format(shift.Totals.NetRevenue)}",
-            NoteTone.Muted);
+        _header = AddNote(presenter.HeaderLine, NoteTone.Muted);
         var body = AddField(null, new Panel { Height = 440 }, fullWidth: true, track: false);
 
         // ---- Count sheet (left) -------------------------------------------------------------------
@@ -132,13 +132,12 @@ internal sealed class CloseShiftDialog : BaseEditDialog
             rows.Controls.Add(value);
         }
 
-        var expected = Value(bold: true);
-        expected.Text = Vnd.Format(_sheet.Expected);
+        _expected = Value(bold: true);
         _counted = Value(bold: true);
         _noteCount = Value();
         _variance = new ModernBadge { Anchor = AnchorStyles.Right };
         _varianceAmount = Value(bold: true);
-        Row("Tiền mặt theo hệ thống", expected);
+        Row("Tiền mặt theo hệ thống", _expected);
         Row("Tiền mặt thực đếm", _counted);
         Row("Số tờ đã đếm", _noteCount);
         Row("Chênh lệch", _varianceAmount);
@@ -183,10 +182,13 @@ internal sealed class CloseShiftDialog : BaseEditDialog
         Changes.Track("count", () => string.Create(CultureInfo.InvariantCulture, $"{_sheet.Mode}|{_sheet.Counted}|{_sheet.CashLeftInDrawer}|{_note.Text.Trim()}"));
 
         _sheet.Changed += (_, _) => Render();
+        _presenter.Attach(this);
         Render();
     }
 
-    public ShiftSummaryDto? ClosedShift { get; private set; }
+    public ShiftSummaryDto? ClosedShift => _presenter.ClosedShift;
+
+    bool IView.IsAlive => IsAlive;
 
     protected override bool CanSave => _sheet.CanClose;
 
@@ -248,16 +250,12 @@ internal sealed class CloseShiftDialog : BaseEditDialog
             _syncing = false;
         }
 
+        _header.Text = _presenter.HeaderLine;
+        _expected.Text = Vnd.Format(_sheet.Expected);
         _counted.Text = Vnd.Format(_sheet.Counted);
-        _noteCount.Text = _sheet.Mode == CashCountMode.ByDenomination ? _sheet.NoteCount.ToString("#,0", Vnd.Culture) : "–";
-        var variance = _sheet.Variance;
-        _varianceAmount.Text = variance > 0 ? "+" + Vnd.Format(variance) : Vnd.Format(variance);
-        _variance.Set(_sheet.VarianceLabel, variance switch
-        {
-            0 => BadgeKind.Success,
-            _ when _sheet.NoteRequired => BadgeKind.Danger,
-            _ => BadgeKind.Warning,
-        });
+        _noteCount.Text = _presenter.NoteCountText;
+        _varianceAmount.Text = _presenter.VarianceAmountText;
+        _variance.Set(_sheet.VarianceLabel, _presenter.VarianceTone.ToBadgeKind());
         _handedOver.Text = Vnd.Format(_sheet.CashHandedOver);
         _blocker.Text = _sheet.Blocker ?? string.Empty;
         if (!IsSaving)
@@ -266,7 +264,9 @@ internal sealed class CloseShiftDialog : BaseEditDialog
         }
     }
 
-    protected override async Task<string?> SaveAsync()
+    protected override Task<string?> SaveAsync() => _presenter.SaveAsync();
+
+    void ICloseShiftView.CommitInputs()
     {
         foreach (var box in _countBoxes.Values)
         {
@@ -275,33 +275,16 @@ internal sealed class CloseShiftDialog : BaseEditDialog
 
         _typedTotal.Commit();
         _left.Commit();
-        var request = _sheet.BuildRequest();
-        if (request.IsFailure)
-        {
-            Render();
-            return request.Error.Message;
-        }
-
-        var confirmed = Confirm(
-            $"Kết ca với tiền mặt thực đếm {Vnd.Format(_sheet.Counted)} ({_sheet.VarianceLabel.ToLower(Vnd.Culture)}" +
-            (_sheet.Variance == 0 ? ")" : $" {Vnd.Format(Math.Abs(_sheet.Variance))})") +
-            $"?\nBàn giao {Vnd.Format(_sheet.CashHandedOver)}, để lại két {Vnd.Format(_sheet.CashLeftInDrawer)}.\n\nSau khi kết ca không thể sửa lại.",
-            "Kết ca",
-            SaveText,
-            "Đếm lại");
-        if (!confirmed)
-        {
-            return string.Empty;
-        }
-
-        using var scope = _scopeFactory.CreateScope();
-        var result = await scope.ServiceProvider.GetRequiredService<IShiftService>().CloseAsync(request.Value);
-        if (result.IsFailure)
-        {
-            return result.Error.Message;
-        }
-
-        ClosedShift = result.Value;
-        return null;
     }
+
+    void IView.ShowWarning(string message, string title) => ShowWarning(message, title);
+
+    void IView.ShowInfo(string message, string title) => ShowInfo(message, title);
+
+    bool IView.Confirm(string message, string title, string confirmText, bool danger) =>
+        Confirm(message, title, confirmText, "Đếm lại", danger: danger);
+
+    void IView.ToastSuccess(string message, string? title) => ToastSuccess(message, title);
+
+    void IView.ToastError(string message, string? title) => ToastError(message, title);
 }

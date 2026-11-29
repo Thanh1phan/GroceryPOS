@@ -6,6 +6,7 @@ using GroceryPOS.App.Forms.Shifts;
 using GroceryPOS.Domain.Sales;
 using GroceryPOS.Presentation.Mvp;
 using GroceryPOS.Presentation.Sales;
+using GroceryPOS.Presentation.Shifts;
 using GroceryPOS.UI.Controls.Buttons;
 using GroceryPOS.UI.Controls.Display;
 using GroceryPOS.UI.Controls.Forms;
@@ -30,6 +31,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
 {
     private const int SidePanelWidth = 400;
 
+    private readonly IServiceProvider _services;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly PosPresenter _presenter;
     private readonly ToneLabel _shiftInfo;
@@ -77,6 +79,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
 
     public PosScreen(IServiceProvider services)
     {
+        _services = services;
         _scopeFactory = services.GetRequiredService<IServiceScopeFactory>();
         _presenter = services.GetRequiredService<PosPresenter>();
         _clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
@@ -650,7 +653,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
 
     ShiftSummaryDto? IPosView.OpenShift(decimal suggestedFloat, string? cashierName)
     {
-        using var dialog = new OpenShiftDialog(_scopeFactory, suggestedFloat, cashierName);
+        using var dialog = new OpenShiftDialog(_services.GetRequiredService<OpenShiftPresenter>().For(suggestedFloat, cashierName));
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.Opened : null;
     }
 

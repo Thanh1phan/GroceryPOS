@@ -1,73 +1,94 @@
 using GroceryPOS.Application.Shifts;
-using GroceryPOS.Domain.Shifts;
+using GroceryPOS.Presentation.Mvp;
+using GroceryPOS.Presentation.Shifts;
 using GroceryPOS.UI.Controls.Buttons;
 using GroceryPOS.UI.Controls.Forms;
 using GroceryPOS.UI.Controls.Inputs;
 using GroceryPOS.UI.Controls.Theming;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace GroceryPOS.App.Forms.Shifts;
 
 /// <summary>
 /// Thu / chi tiền mặt ngoài bán hàng on the cashier's open shift: direction, amount, reason (with one-click common
 /// reasons) and a live "tiền trong két: trước → sau" line, so a pay-out larger than the drawer is caught before saving.
-/// State and rules live in the tested <see cref="CashMovementDraft"/>.
+/// Passive MVP view of <see cref="CashMovementPresenter"/>; the state lives in its <see cref="CashMovementDraft"/>.
 /// </summary>
-internal sealed class CashMovementDialog : BaseEditDialog
+internal sealed class CashMovementDialog : BaseEditDialog, ICashMovementView
 {
-    private static readonly CashMovementType[] Types = [CashMovementType.PayIn, CashMovementType.PayOut];
-
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly CashMovementDraft _draft;
+    private readonly CashMovementPresenter _presenter;
     private readonly ModernSegmentedControl _type;
     private readonly FormNote _drawer;
     private readonly ModernCurrencyBox _amount;
     private readonly ModernTextBox _reason;
     private readonly FlowLayoutPanel _quickReasons;
 
-    public CashMovementDialog(IServiceScopeFactory scopeFactory, ShiftSummaryDto shift, CashMovementType type)
-        : base($"Thu / chi tiền mặt – ca {shift.Code}", contentWidth: 392)
+    public CashMovementDialog(CashMovementPresenter presenter)
+        : base(presenter.Title, contentWidth: 392)
     {
-        _scopeFactory = scopeFactory;
-        _draft = new CashMovementDraft(shift.ExpectedCash, type);
+        _presenter = presenter;
 
         _type = AddField("Loại phiếu", new ModernSegmentedControl());
-        _type.SetItems(["Nộp tiền vào két", "Chi tiền từ két"], Array.IndexOf(Types, type));
-        _drawer = AddNote(_draft.Preview, NoteTone.Muted);
+        _type.SetItems(CashMovementPresenter.TypeNames.ToArray(), presenter.TypeIndex);
+        _drawer = AddNote(presenter.Draft.Preview, NoteTone.Muted);
         _amount = AddField("Số tiền", new ModernCurrencyBox { Minimum = 0 });
         _reason = AddField("Lý do", new ModernTextBox { PlaceholderText = "Bắt buộc – chọn nhanh bên dưới hoặc tự nhập", MaxLength = 200 });
         _quickReasons = AddField(null, new FlowLayoutPanel { Height = 72, WrapContents = true }, fullWidth: true, track: false);
 
         _type.SelectedIndexChanged += (_, _) =>
         {
-            _draft.SetType(Types[Math.Max(0, _type.SelectedIndex)]);
+            _presenter.SetTypeIndex(Math.Max(0, _type.SelectedIndex));
             _amount.ClearValidation();
             RenderReasons();
             Render();
         };
         _amount.ValueChanged += (_, _) =>
         {
-            _draft.SetAmount(_amount.ValueOrZero);
+            _presenter.SetAmount(_amount.ValueOrZero);
             _amount.ClearValidation();
             Render();
         };
         _reason.InnerTextBox.TextChanged += (_, _) =>
         {
-            _draft.SetReason(_reason.Text);
+            _presenter.SetReason(_reason.Text);
             _reason.ClearValidation();
         };
 
+        _presenter.Attach(this);
         RenderReasons();
         Render();
     }
 
-    public ShiftSummaryDto? Updated { get; private set; }
+    public ShiftSummaryDto? Updated => _presenter.Updated;
+
+    bool IView.IsAlive => IsAlive;
 
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
         _amount.Select(); // the direction was chosen by the button that opened the dialog
     }
+
+    protected override Task<string?> SaveAsync() => _presenter.SaveAsync();
+
+    decimal ICashMovementView.CommitAmount()
+    {
+        _amount.Commit();
+        return _amount.ValueOrZero;
+    }
+
+    void ICashMovementView.ShowAmountError(string message)
+    {
+        _amount.SetError(message);
+        _amount.Focus();
+    }
+
+    void ICashMovementView.ShowReasonError(string message)
+    {
+        _reason.SetError(message);
+        _reason.Focus();
+    }
+
+    void ICashMovementView.Render() => Render();
 
     private void RenderReasons()
     {
@@ -77,7 +98,7 @@ internal sealed class CashMovementDialog : BaseEditDialog
             old.Dispose();
         }
 
-        foreach (var reason in _draft.QuickReasons)
+        foreach (var reason in _presenter.Draft.QuickReasons)
         {
             var button = new ModernButton { Text = reason, Variant = ButtonVariant.Secondary, AutoSize = true, Height = 30, Margin = new Padding(0, 0, 6, 6), TabStop = false };
             button.Click += (_, _) =>
@@ -93,46 +114,21 @@ internal sealed class CashMovementDialog : BaseEditDialog
 
     private void Render()
     {
-        var overdrawn = _draft.IsPayOut && _draft.DrawerAfter < 0;
-        _drawer.Set(_draft.Preview, overdrawn ? NoteTone.Danger : _draft.Amount > 0 ? NoteTone.Normal : NoteTone.Muted);
-        _type.Accent = _draft.IsPayOut ? SegmentAccent.Danger : SegmentAccent.Primary;
-        SaveText = _draft.SaveText;
-        SaveButton.Variant = _draft.IsPayOut ? ButtonVariant.Danger : ButtonVariant.Primary;
+        var (text, tone) = _presenter.Preview;
+        _drawer.Set(text, tone.ToNoteTone());
+        _type.Accent = _presenter.SaveIsDanger ? SegmentAccent.Danger : SegmentAccent.Primary;
+        SaveText = _presenter.Draft.SaveText;
+        SaveButton.Variant = _presenter.SaveIsDanger ? ButtonVariant.Danger : ButtonVariant.Primary;
     }
 
-    protected override async Task<string?> SaveAsync()
-    {
-        _amount.Commit();
-        _draft.SetAmount(_amount.ValueOrZero);
-        _draft.SetReason(_reason.Text);
-        if (_draft.AmountError is { } amountError)
-        {
-            _amount.SetError(amountError);
-            _amount.Focus();
-            return string.Empty;
-        }
+    void IView.ShowWarning(string message, string title) => ShowWarning(message, title);
 
-        if (_draft.ReasonError is { } reasonError)
-        {
-            _reason.SetError(reasonError);
-            _reason.Focus();
-            return string.Empty;
-        }
+    void IView.ShowInfo(string message, string title) => ShowInfo(message, title);
 
-        var request = _draft.BuildRequest();
-        if (request.IsFailure)
-        {
-            return request.Error.Message;
-        }
+    bool IView.Confirm(string message, string title, string confirmText, bool danger) =>
+        Confirm(message, title, confirmText, danger: danger);
 
-        using var scope = _scopeFactory.CreateScope();
-        var result = await scope.ServiceProvider.GetRequiredService<IShiftService>().RecordCashMovementAsync(request.Value);
-        if (result.IsFailure)
-        {
-            return result.Error.Message;
-        }
+    void IView.ToastSuccess(string message, string? title) => ToastSuccess(message, title);
 
-        Updated = result.Value;
-        return null;
-    }
+    void IView.ToastError(string message, string? title) => ToastError(message, title);
 }

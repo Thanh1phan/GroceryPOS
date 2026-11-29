@@ -155,7 +155,7 @@ internal sealed class StockAdjustmentDialog : BaseEditDialog, IStockAdjustmentVi
         _note.PlaceholderText = _presenter.NotePlaceholder;
         _direction.Accent = _presenter.SaveIsDanger ? SegmentAccent.Danger : SegmentAccent.Primary;
         var (text, tone) = _presenter.Preview;
-        _preview.Set(text, ToNoteTone(tone));
+        _preview.Set(text, tone.ToNoteTone());
 
         if (!IsSaving)
         {
@@ -164,15 +164,6 @@ internal sealed class StockAdjustmentDialog : BaseEditDialog, IStockAdjustmentVi
 
         SaveButton.Variant = _presenter.SaveIsDanger ? ButtonVariant.Danger : ButtonVariant.Primary;
     }
-
-    private static NoteTone ToNoteTone(Tone tone) => tone switch
-    {
-        Tone.Muted => NoteTone.Muted,
-        Tone.Success => NoteTone.Success,
-        Tone.Warning => NoteTone.Warning,
-        Tone.Danger => NoteTone.Danger,
-        _ => NoteTone.Normal,
-    };
 
     void IView.ShowWarning(string message, string title) => ShowWarning(message, title);
 

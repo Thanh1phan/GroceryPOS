@@ -22,7 +22,7 @@ public sealed class CashMovementDraft
     }
 
     /// <summary>Cash the system expects in the drawer right now.</summary>
-    public decimal CashInDrawer { get; }
+    public decimal CashInDrawer { get; private set; }
 
     public CashMovementType Type { get; private set; }
 
@@ -57,6 +57,9 @@ public sealed class CashMovementDraft
         : $"Tiền mặt trong két: {Vnd.Format(CashInDrawer)} → {Vnd.Format(DrawerAfter)}";
 
     public void SetType(CashMovementType type) => Type = type;
+
+    /// <summary>Takes the drawer balance from a fresh copy of the shift (e.g. after a pay-out was refused as too large).</summary>
+    public void RefreshDrawer(decimal cashInDrawer) => CashInDrawer = cashInDrawer;
 
     public void SetAmount(decimal amount) => Amount = Math.Max(0, Math.Round(amount, 0, MidpointRounding.AwayFromZero));
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-29
+- **Shift dialogs moved to MVP**: Mở ca, Thu / chi tiền mặt and Kết ca are now passive views of `Presentation.Shifts.OpenShiftPresenter`, `CashMovementPresenter` and `CloseShiftPresenter` (resolved through DI from Ca làm việc and Bán hàng); the shared `ToneMapping.ToNoteTone` replaces the dialog's own copy.
+- **Kết ca no longer confirms stale numbers**: counting can take minutes, and a sale, cash refund or pay-out in that time changed the system cash while the sheet still showed the old figure – the cashier confirmed "Khớp" and the saved report said "Thiếu". The shift is now re-read before the confirmation: the sheet updates "Tiền mặt theo hệ thống" (counts kept) and asks to review the new variance. The service double-checks too (`CloseShiftRequest.ExpectedCash`, refused with "Tiền mặt theo hệ thống đã thay đổi từ … thành …"), so a sale in the last second is caught.
+- A shift already closed on another machine (e.g. Kết ca hộ) is reported when you try to close it and its closing report is offered instead of an error.
+- Mở ca when the same user already opened a shift on another counter now continues with that shift ("Bạn đã mở ca … lúc 07:30…") instead of a dead-end error; a refused pay-out (not enough cash) refreshes the drawer line to the current balance, and a shift closed meanwhile is named in the banner.
+- 18 new tests (Domain 149, Application 496, Infrastructure 63, UI.Controls 444, Presentation 460 – all passing).
+
 ## 2026-11-28
 - **Bán hàng** moved to MVP – the last main screen: `Presentation.Sales.PosPresenter` (scan / search / price check, line and invoice discounts, member and points, tender, F9 checkout with receipt preview, Ctrl+P reprint, F10/F11 park and resume, shift, customer display). Member card, totals, tender and button states come from the tested `PosBoard`, the shift line from `PosShiftBar`; `PosScreen` is now a passive `BaseUserControl` view resolved through DI.
 - **Fast scanning no longer loses codes**: the scan box is emptied as soon as Enter is pressed and scans are looked up one at a time in the order scanned. Before, a code scanned while the previous one was still being looked up was wiped when that lookup finished; a code that is not found now comes back into the box only if the cashier has not started the next one.

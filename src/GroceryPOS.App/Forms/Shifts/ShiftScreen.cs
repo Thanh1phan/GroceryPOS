@@ -23,6 +23,7 @@ namespace GroceryPOS.App.Forms.Shifts;
 /// </summary>
 internal sealed class ShiftScreen : BaseUserControl, IShiftView
 {
+    private readonly IServiceProvider _services;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ShiftPresenter _presenter;
     private readonly SalesOptions _options;
@@ -49,6 +50,7 @@ internal sealed class ShiftScreen : BaseUserControl, IShiftView
 
     public ShiftScreen(IServiceProvider services)
     {
+        _services = services;
         _scopeFactory = services.GetRequiredService<IServiceScopeFactory>();
         _options = services.GetService<SalesOptions>() ?? SalesOptions.Default;
         _presenter = services.GetRequiredService<ShiftPresenter>();
@@ -223,19 +225,19 @@ internal sealed class ShiftScreen : BaseUserControl, IShiftView
 
     ShiftSummaryDto? IShiftView.OpenShift(decimal suggestedFloat, string? cashierName)
     {
-        using var dialog = new OpenShiftDialog(_scopeFactory, suggestedFloat, cashierName);
+        using var dialog = new OpenShiftDialog(_services.GetRequiredService<OpenShiftPresenter>().For(suggestedFloat, cashierName));
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.Opened : null;
     }
 
     ShiftSummaryDto? IShiftView.RecordCashMovement(ShiftSummaryDto shift, CashMovementType type)
     {
-        using var dialog = new CashMovementDialog(_scopeFactory, shift, type);
+        using var dialog = new CashMovementDialog(_services.GetRequiredService<CashMovementPresenter>().For(shift, type));
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.Updated : null;
     }
 
     ShiftSummaryDto? IShiftView.CloseShift(ShiftSummaryDto shift, bool closingForSomeoneElse)
     {
-        using var dialog = new CloseShiftDialog(_scopeFactory, shift, _options, closingForSomeoneElse);
+        using var dialog = new CloseShiftDialog(_services.GetRequiredService<CloseShiftPresenter>().For(shift, _options, closingForSomeoneElse));
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.ClosedShift : null;
     }
 

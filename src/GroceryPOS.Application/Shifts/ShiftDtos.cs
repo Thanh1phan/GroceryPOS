@@ -11,14 +11,17 @@ public sealed record CashMovementRequest(CashMovementType Type, decimal Amount, 
 /// <summary>
 /// Closing a shift. The counted cash is either typed as one amount (<see cref="CountedCash"/>)
 /// or counted by denomination (<see cref="Notes"/>: denomination → number of notes); when both are
-/// given they must agree.
+/// given they must agree. <see cref="ExpectedCash"/> is the system cash the cashier compared the count with; when
+/// given and the drawer changed meanwhile (a sale, refund or pay-out after the count sheet was opened), the close is
+/// refused with <see cref="ShiftErrors.ExpectedCashChangedCode"/> so the variance is never confirmed on stale numbers.
 /// </summary>
 public sealed record CloseShiftRequest(
     int ShiftId,
     decimal? CountedCash = null,
     IReadOnlyDictionary<decimal, int>? Notes = null,
     decimal CashLeftInDrawer = 0,
-    string? Note = null);
+    string? Note = null,
+    decimal? ExpectedCash = null);
 
 public sealed record CashMovementDto(
     int Id,
