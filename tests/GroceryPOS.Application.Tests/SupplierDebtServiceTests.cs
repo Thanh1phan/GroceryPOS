@@ -1,5 +1,6 @@
 using GroceryPOS.Application.Abstractions;
 using GroceryPOS.Application.Common;
+using GroceryPOS.Application.Formatting;
 using GroceryPOS.Application.Purchasing;
 using GroceryPOS.Application.Tests.Fakes;
 using GroceryPOS.Domain.Auditing;
@@ -86,6 +87,24 @@ public class SupplierDebtServiceTests
         var second = await Payments().PayAsync(new SupplierPaymentRequest(_vinamilk.Id, 10_000));
         Assert.Equal("PC261009-0002", second.Value.Code);
         Assert.Equal(80_000m, _vinamilk.DebtBalance);
+    }
+
+    [Fact]
+    public async Task Pay_is_refused_when_the_debt_changed_since_the_user_saw_it()
+    {
+        await ReceiveMilkAsync(); // debt 140.000
+        var savesBefore = _uow.SaveCount;
+
+        var stale = await Payments().PayAsync(new SupplierPaymentRequest(_vinamilk.Id, 100_000, ExpectedDebt: 180_000));
+
+        Assert.Equal(SupplierDebtErrors.DebtChangedCode, stale.Error.Code);
+        Assert.Contains($"từ {Vnd.Format(180_000)} thành {Vnd.Format(140_000)}", stale.Error.Message);
+        Assert.Empty(_payments.All);
+        Assert.Equal(savesBefore, _uow.SaveCount);
+
+        var current = await Payments().PayAsync(new SupplierPaymentRequest(_vinamilk.Id, 140_000, ExpectedDebt: 140_000));
+        Assert.True(current.IsSuccess);
+        Assert.Equal(0m, _vinamilk.DebtBalance);
     }
 
     [Fact]

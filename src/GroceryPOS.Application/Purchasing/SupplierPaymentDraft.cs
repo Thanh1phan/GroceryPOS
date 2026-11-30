@@ -16,7 +16,7 @@ public sealed class SupplierPaymentDraft
         Amount = Math.Max(0, supplier.DebtBalance);
     }
 
-    public SupplierPayableDto Supplier { get; }
+    public SupplierPayableDto Supplier { get; private set; }
 
     public decimal Amount { get; private set; }
 
@@ -69,6 +69,30 @@ public sealed class SupplierPaymentDraft
         $"Lập phiếu chi {Vnd.Format(Amount)} ({(Method == PaymentMethod.Cash ? "tiền mặt" : "chuyển khoản")}) trả nợ {Supplier.Name}?"
         + (SettlesDebt ? "\nSau phiếu chi này nhà cung cấp hết công nợ." : $"\n{AfterText}");
 
+    /// <summary>
+    /// Takes the supplier's current debt (re-read before paying). An amount that was the whole old debt follows the
+    /// new debt ("Trả hết" stays "trả hết"); any other amount is kept and re-checked by <see cref="Blocker"/>.
+    /// Returns true when the debt changed.
+    /// </summary>
+    public bool RefreshDebt(SupplierPayableDto current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        if (current.SupplierId != Supplier.SupplierId)
+        {
+            throw new ArgumentException("Không phải cùng nhà cung cấp.", nameof(current));
+        }
+
+        var changed = current.DebtBalance != Supplier.DebtBalance;
+        var wasPayAll = Amount == Supplier.DebtBalance;
+        Supplier = current;
+        if (changed && wasPayAll)
+        {
+            PayAll();
+        }
+
+        return changed;
+    }
+
     public void SetAmount(decimal amount) => Amount = Math.Max(0, Math.Round(amount, 0, MidpointRounding.AwayFromZero));
 
     public void PayAll() => SetAmount(Debt);
@@ -92,7 +116,7 @@ public sealed class SupplierPaymentDraft
     public Result<SupplierPaymentRequest> BuildRequest() =>
         Blocker is { } blocker
             ? Error.Validation(blocker)
-            : new SupplierPaymentRequest(Supplier.SupplierId, Amount, Method, Reference, Note);
+            : new SupplierPaymentRequest(Supplier.SupplierId, Amount, Method, Reference, Note, ExpectedDebt: Debt);
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 }

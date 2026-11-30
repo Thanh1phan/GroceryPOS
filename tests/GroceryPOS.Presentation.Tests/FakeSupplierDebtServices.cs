@@ -20,8 +20,16 @@ internal sealed class FakeSupplierPaymentService : ISupplierPaymentService
     /// <summary>Runs after <see cref="ListPayablesAsync"/> returned (simulates another machine changing the debt).</summary>
     public Action? AfterPayablesListed { get; set; }
 
-    public Task<Result<SupplierPaymentDto>> PayAsync(SupplierPaymentRequest request, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("The payment dialog pays on its own.");
+    public List<SupplierPaymentRequest> Pays { get; } = new();
+
+    /// <summary>Answers <see cref="PayAsync"/>; unset means the test did not expect a payment.</summary>
+    public Func<SupplierPaymentRequest, Result<SupplierPaymentDto>>? OnPay { get; set; }
+
+    public Task<Result<SupplierPaymentDto>> PayAsync(SupplierPaymentRequest request, CancellationToken cancellationToken = default)
+    {
+        Pays.Add(request);
+        return Task.FromResult(OnPay?.Invoke(request) ?? throw new InvalidOperationException("Unexpected payment."));
+    }
 
     public Task<Result<SupplierPaymentDto>> CancelAsync(int paymentId, string? reason, CancellationToken cancellationToken = default)
     {

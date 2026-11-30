@@ -144,7 +144,25 @@ public sealed class SupplierPaymentDraftTests
         Assert.Equal("Mã giao dịch / số UNC", draft.ReferencePlaceholder);
         Assert.Contains("chuyển khoản", draft.ConfirmText);
         var request = draft.BuildRequest();
-        Assert.Equal(new SupplierPaymentRequest(7, 300_000, PaymentMethod.BankTransfer, "FT2611100001", null), request.Value);
+        Assert.Equal(new SupplierPaymentRequest(7, 300_000, PaymentMethod.BankTransfer, "FT2611100001", null, ExpectedDebt: 800_000), request.Value);
+    }
+
+    [Fact]
+    public void Refreshed_debt_moves_a_pay_all_amount_and_keeps_a_typed_one()
+    {
+        var payAll = new SupplierPaymentDraft(Supplier(800_000));
+        Assert.True(payAll.RefreshDebt(Supplier(1_200_000)));
+        Assert.Equal(1_200_000, payAll.Amount);
+        Assert.Equal(1_200_000, payAll.BuildRequest().Value.ExpectedDebt);
+
+        var typed = new SupplierPaymentDraft(Supplier(800_000));
+        typed.SetAmount(600_000);
+        Assert.True(typed.RefreshDebt(Supplier(500_000)));
+        Assert.Equal(600_000, typed.Amount);
+        Assert.Equal($"Không được vượt quá công nợ {Vnd.Format(500_000)}.", typed.Blocker);
+
+        Assert.False(typed.RefreshDebt(Supplier(500_000)));
+        Assert.Throws<ArgumentException>(() => typed.RefreshDebt(new SupplierPayableDto(8, "NCC0008", "Khác", null, 1)));
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using GroceryPOS.Application.Common;
+using GroceryPOS.Application.Formatting;
 
 namespace GroceryPOS.Application.Purchasing;
 
@@ -32,6 +33,12 @@ public static class SupplierDebtErrors
     public static readonly Error NoDebt = Error.Conflict("Nhà cung cấp không còn công nợ.");
 
     public static readonly Error PaymentForbidden = Error.Forbidden("Bạn không có quyền thanh toán công nợ nhà cung cấp.");
+
+    /// <summary>Code of <see cref="DebtChanged"/>, for callers that refresh the payment dialog.</summary>
+    public const string DebtChangedCode = "supplier.debt_changed";
+
+    public static Error DebtChanged(decimal seen, decimal current) =>
+        new(DebtChangedCode, $"Công nợ nhà cung cấp đã thay đổi từ {Vnd.Format(seen)} thành {Vnd.Format(current)} (có phiếu nhập, phiếu chi hoặc trả hàng mới). Vui lòng kiểm tra lại số tiền trước khi lập phiếu chi.");
 
     public static readonly Error ViewForbidden = Error.Forbidden("Bạn không có quyền xem công nợ nhà cung cấp.");
 }

@@ -25,6 +25,7 @@ namespace GroceryPOS.App.Forms.Purchasing;
 /// </summary>
 internal sealed class SupplierDebtScreen : BaseUserControl, ISupplierDebtView
 {
+    private readonly IServiceProvider _services;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly SupplierDebtPresenter _presenter;
     private readonly StatCard _total;
@@ -46,6 +47,7 @@ internal sealed class SupplierDebtScreen : BaseUserControl, ISupplierDebtView
 
     public SupplierDebtScreen(IServiceProvider services)
     {
+        _services = services;
         _scopeFactory = services.GetRequiredService<IServiceScopeFactory>();
         _presenter = services.GetRequiredService<SupplierDebtPresenter>();
         _presenter.Attach(this);
@@ -283,7 +285,7 @@ internal sealed class SupplierDebtScreen : BaseUserControl, ISupplierDebtView
 
     SupplierPaymentDto? ISupplierDebtView.OpenPayment(SupplierPayableDto payable)
     {
-        using var dialog = new SupplierPaymentDialog(_scopeFactory, payable);
+        using var dialog = new SupplierPaymentDialog(_services.GetRequiredService<SupplierPaymentPresenter>().For(payable));
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.Payment : null;
     }
 

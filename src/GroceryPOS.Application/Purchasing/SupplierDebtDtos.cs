@@ -2,13 +2,18 @@ using GroceryPOS.Domain.Sales;
 
 namespace GroceryPOS.Application.Purchasing;
 
-/// <summary>Pay part or all of a supplier's debt (phiếu chi).</summary>
+/// <summary>
+/// Pay part or all of a supplier's debt (phiếu chi). <paramref name="ExpectedDebt"/> is the debt the user saw when
+/// deciding the amount; when set and the stored debt differs (a receipt on credit, a payment or a return recorded on
+/// another machine meanwhile) the payment is refused with <see cref="SupplierDebtErrors.DebtChanged"/>.
+/// </summary>
 public sealed record SupplierPaymentRequest(
     int SupplierId,
     decimal Amount,
     PaymentMethod Method = PaymentMethod.Cash,
     string? Reference = null,
-    string? Note = null);
+    string? Note = null,
+    decimal? ExpectedDebt = null);
 
 public sealed record SupplierPaymentDto(
     int Id,

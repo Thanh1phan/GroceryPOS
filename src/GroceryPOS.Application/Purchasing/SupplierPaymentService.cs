@@ -88,6 +88,11 @@ public sealed class SupplierPaymentService : ISupplierPaymentService
             return SupplierDebtErrors.NoDebt;
         }
 
+        if (request.ExpectedDebt is { } seen && seen != supplier.DebtBalance)
+        {
+            return SupplierDebtErrors.DebtChanged(seen, supplier.DebtBalance);
+        }
+
         var now = _clock.GetUtcNow();
         SupplierPayment payment;
         try

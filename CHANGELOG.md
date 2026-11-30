@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-30
+- **Trả nợ nhà cung cấp moved to MVP**: the phiếu chi dialog is now a passive view of `Presentation.Purchasing.SupplierPaymentPresenter` (resolved through DI from Công nợ NCC); debt line, "Trả một nửa" chip, remaining-debt line and its colour come from the presenter over the tested `SupplierPaymentDraft`.
+- **No more paying against a stale debt**: the dialog can stay open while another machine completes a receipt on credit, records a payment or a supplier return. The supplier's debt is now re-read before the confirmation; a change is shown ("Công nợ nhà cung cấp đã thay đổi từ … thành …") with the new debt line, and a "trả hết" amount follows the new debt so the supplier is really settled. A debt already paid off elsewhere says so instead of a bare error.
+- The service double-checks too: `SupplierPaymentRequest.ExpectedDebt` (sent by the dialog) makes `PayAsync` refuse with `SupplierDebtErrors.DebtChanged` when the stored debt differs, so a change in the last second is caught and the dialog refreshes.
+- 12 new tests (Domain 149, Application 498, Infrastructure 63, UI.Controls 444, Presentation 469 – all passing).
+
 ## 2026-11-29
 - **Shift dialogs moved to MVP**: Mở ca, Thu / chi tiền mặt and Kết ca are now passive views of `Presentation.Shifts.OpenShiftPresenter`, `CashMovementPresenter` and `CloseShiftPresenter` (resolved through DI from Ca làm việc and Bán hàng); the shared `ToneMapping.ToNoteTone` replaces the dialog's own copy.
 - **Kết ca no longer confirms stale numbers**: counting can take minutes, and a sale, cash refund or pay-out in that time changed the system cash while the sheet still showed the old figure – the cashier confirmed "Khớp" and the saved report said "Thiếu". The shift is now re-read before the confirmation: the sheet updates "Tiền mặt theo hệ thống" (counts kept) and asks to review the new variance. The service double-checks too (`CloseShiftRequest.ExpectedCash`, refused with "Tiền mặt theo hệ thống đã thay đổi từ … thành …"), so a sale in the last second is caught.
