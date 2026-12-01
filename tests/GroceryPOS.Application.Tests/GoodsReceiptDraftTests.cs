@@ -266,4 +266,40 @@ public class GoodsReceiptDraftTests
 
         Assert.Contains(completed.Value.Lines, l => l.IsBelowCost && l.ProductId == tea.Id);
     }
+
+    [Fact]
+    public void RefreshCatalog_updates_previews_and_sorts_out_what_changed()
+    {
+        var draft = NewDraft();
+        draft.SetSupplier(7);
+        draft.Add(1, 10);
+        draft.Add(2, 5);
+        draft.MarkSaved(new GoodsReceiptDto(4, "PN1", GoodsReceiptStatus.Draft, "Nháp", DateTimeOffset.UnixEpoch, 7, "NCC", null, null, 0, 0, 0, 0, 0, null, null, []));
+        var changed = 0;
+        draft.Changed += (_, _) => changed++;
+
+        var refresh = draft.RefreshCatalog(
+        [
+            Item(1, "BIA01", "8934588012112", stock: 40, cost: 12_000, sell: 14_000),
+            Item(2, "NUOC01", "8934588063015", stock: 3, cost: 6_000, sell: 8_000),
+            Item(4, "MOI01", "8930000000001", stock: 1, cost: 5_000, sell: 7_000),
+        ]);
+
+        Assert.Equal([1], refresh.PriceChanged.Select(l => l.ProductId));
+        Assert.Equal([2], refresh.StockChanged.Select(l => l.ProductId));
+        Assert.Empty(refresh.Discontinued);
+        Assert.True(refresh.NeedsReview);
+        Assert.Equal(12_000m, draft.Find(1)!.CurrentCost);
+        Assert.Equal(11_000m, draft.Find(1)!.UnitCost);     // the typed cost is kept
+        Assert.Equal(3m, draft.Find(2)!.StockBefore);
+        Assert.False(draft.IsDirty);                         // not a user change
+        Assert.Equal(1, changed);
+        Assert.Equal(GoodsReceiptScanOutcome.Added, draft.Scan("8930000000001").Outcome);   // new products can be scanned
+
+        var gone = draft.RefreshCatalog([Item(1, "BIA01", "8934588012112", stock: 40, cost: 12_000, sell: 14_000)]);
+        Assert.Equal([2, 4], gone.Discontinued.Select(l => l.ProductId));
+        Assert.Contains("SP NUOC01", draft.Blocker);
+        Assert.Empty(gone.PriceChanged);
+        Assert.Empty(gone.StockChanged);
+    }
 }

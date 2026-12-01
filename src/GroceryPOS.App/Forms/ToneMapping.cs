@@ -2,6 +2,7 @@ using GroceryPOS.App.Forms.Pos;
 using GroceryPOS.Presentation.Mvp;
 using GroceryPOS.UI.Controls.Display.Core;
 using GroceryPOS.UI.Controls.Forms;
+using GroceryPOS.UI.Controls.Theming;
 
 namespace GroceryPOS.App.Forms;
 
@@ -35,5 +36,16 @@ internal static class ToneMapping
         Tone.Warning => NoteTone.Warning,
         Tone.Danger => NoteTone.Danger,
         _ => NoteTone.Normal,
+    };
+
+    /// <summary>Text color of a plain label for <paramref name="tone"/>; <paramref name="normal"/> when the tone is Normal.</summary>
+    public static Color ToColor(this Tone tone, ColorTokens colors, Color? normal = null) => tone switch
+    {
+        Tone.Muted => colors.TextSecondary,
+        Tone.Info => colors.Primary,
+        Tone.Success => colors.Success,
+        Tone.Warning => colors.Warning,
+        Tone.Danger => colors.Danger,
+        _ => normal ?? colors.TextPrimary,
     };
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-01
+- **Phiếu nhập hàng editor moved to MVP**: the editor is now a passive `BaseForm` view of `Presentation.Purchasing.GoodsReceiptEditorPresenter` (resolved through DI from Nhập hàng); scanning, F3/F4, the line editor, preview colours, totals, status line, Ctrl+S and F9 come from the presenter over the tested `GoodsReceiptDraft`.
+- **No more posting on stale cost figures**: the editor kept the cost, shelf price and stock read when it was opened, so a receipt typed in over a long delivery could show "lãi 21%" while another receipt or a price edit meanwhile had pushed the shelf price below the new average cost. F9 now re-reads the products first (`GoodsReceiptDraft.RefreshCatalog`): a changed cost or shelf price stops the confirmation with "Giá vốn / giá bán của N sản phẩm đã thay đổi…" and the refreshed preview; a stock-only change (sales) just updates the preview and is mentioned in the confirmation; a product stopped meanwhile is named and blocks posting.
+- **Draft finished on another machine**: saving or posting a draft that someone else already completed or cancelled used to fail with the same error on every try, and closing the window asked to save again. The editor now says "Phiếu nhập … đã được hoàn thành nhập kho ở máy khác lúc 10:15 01/12" (or "đã bị hủy … (lý do: …)"), closes without the save prompt and the list reloads.
+- 20 new tests (Domain 149, Application 499, Infrastructure 63, UI.Controls 444, Presentation 488 – all passing).
+
 ## 2026-11-30
 - **Trả nợ nhà cung cấp moved to MVP**: the phiếu chi dialog is now a passive view of `Presentation.Purchasing.SupplierPaymentPresenter` (resolved through DI from Công nợ NCC); debt line, "Trả một nửa" chip, remaining-debt line and its colour come from the presenter over the tested `SupplierPaymentDraft`.
 - **No more paying against a stale debt**: the dialog can stay open while another machine completes a receipt on credit, records a payment or a supplier return. The supplier's debt is now re-read before the confirmation; a change is shown ("Công nợ nhà cung cấp đã thay đổi từ … thành …") with the new debt line, and a "trả hết" amount follows the new debt so the supplier is really settled. A debt already paid off elsewhere says so instead of a bare error.

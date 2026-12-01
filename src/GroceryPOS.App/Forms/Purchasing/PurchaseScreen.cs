@@ -24,7 +24,7 @@ namespace GroceryPOS.App.Forms.Purchasing;
 /// </summary>
 internal sealed class PurchaseScreen : BaseUserControl, IPurchaseView
 {
-    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IServiceProvider _services;
     private readonly PurchasePresenter _presenter;
     private readonly StatCard _amount;
     private readonly StatCard _debt;
@@ -41,7 +41,7 @@ internal sealed class PurchaseScreen : BaseUserControl, IPurchaseView
 
     public PurchaseScreen(IServiceProvider services)
     {
-        _scopeFactory = services.GetRequiredService<IServiceScopeFactory>();
+        _services = services;
         _presenter = services.GetRequiredService<PurchasePresenter>();
         _presenter.Attach(this);
 
@@ -252,7 +252,7 @@ internal sealed class PurchaseScreen : BaseUserControl, IPurchaseView
 
     bool IPurchaseView.OpenEditor(GoodsReceiptDraft draft, IReadOnlyList<SupplierDto> suppliers)
     {
-        using var editor = new GoodsReceiptEditorForm(_scopeFactory, draft, suppliers);
+        using var editor = new GoodsReceiptEditorForm(_services.GetRequiredService<GoodsReceiptEditorPresenter>().For(draft, suppliers));
         return editor.ShowDialog(this) == DialogResult.OK || editor.Saved;
     }
 

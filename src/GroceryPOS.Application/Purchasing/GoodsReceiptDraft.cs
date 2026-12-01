@@ -42,7 +42,8 @@ public sealed class GoodsReceiptDraftLine
         UnitCost = unitCost;
     }
 
-    public StockItem Product { get; }
+    /// <summary>The product as last read (replaced by <see cref="GoodsReceiptDraft.RefreshCatalog"/>).</summary>
+    public StockItem Product { get; internal set; }
 
     public int ProductId => Product.ProductId;
 
@@ -113,6 +114,19 @@ public sealed class GoodsReceiptDraftLine
         : string.Empty;
 }
 
+/// <summary>What <see cref="GoodsReceiptDraft.RefreshCatalog"/> found on the receipt's lines.</summary>
+/// <param name="PriceChanged">Cost or shelf price changed (the preview the user reviewed is no longer right).</param>
+/// <param name="StockChanged">Only the stock changed (sales or other receipts) – the new average cost moved a little.</param>
+/// <param name="Discontinued">Products stopped (or deleted) since the receipt was opened; the draft is now blocked.</param>
+public sealed record GoodsReceiptCatalogRefresh(
+    IReadOnlyList<GoodsReceiptDraftLine> PriceChanged,
+    IReadOnlyList<GoodsReceiptDraftLine> StockChanged,
+    IReadOnlyList<GoodsReceiptDraftLine> Discontinued)
+{
+    /// <summary>True when the user should look at the receipt again before posting it.</summary>
+    public bool NeedsReview => PriceChanged.Count > 0 || Discontinued.Count > 0;
+}
+
 /// <summary>
 /// UI-free state of the goods receipt editor (phiếu nhập hàng): supplier, lines scanned (<c>24*mã</c>) or picked
 /// at the last cost price, line and receipt discounts allocated like the domain, amount paid (or "trả đủ"),
@@ -124,8 +138,8 @@ public sealed class GoodsReceiptDraft
     /// <summary>A landed cost this many percent above the current cost is flagged.</summary>
     public const decimal CostJumpPercent = 20;
 
-    private readonly IReadOnlyList<StockItem> _catalog;
-    private readonly Dictionary<int, StockItem> _byId;
+    private IReadOnlyList<StockItem> _catalog;
+    private Dictionary<int, StockItem> _byId;
     private readonly List<GoodsReceiptDraftLine> _lines = [];
     private decimal _paidAmount;
 
@@ -484,6 +498,47 @@ public sealed class GoodsReceiptDraft
             PayInFull = payInFull;
             OnChanged();
         }
+    }
+
+    /// <summary>
+    /// Replaces the catalog snapshot taken when the editor opened with <paramref name="current"/> (sales, other
+    /// receipts and price edits keep changing stock, cost and shelf price while a receipt is being typed in). Lines
+    /// keep what the user entered; their preview (new average cost, margin, below-cost flag) follows the new figures.
+    /// A product missing from <paramref name="current"/> is treated as no longer sold. Does not mark the draft dirty.
+    /// </summary>
+    public GoodsReceiptCatalogRefresh RefreshCatalog(IEnumerable<StockItem> current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        var catalog = current.ToList();
+        var byId = catalog.GroupBy(p => p.ProductId).ToDictionary(g => g.Key, g => g.First());
+        var priced = new List<GoodsReceiptDraftLine>();
+        var stocked = new List<GoodsReceiptDraftLine>();
+        var stopped = new List<GoodsReceiptDraftLine>();
+        foreach (var line in _lines)
+        {
+            var before = line.Product;
+            var after = byId.GetValueOrDefault(line.ProductId) ?? before with { IsActive = false };
+            if (before.IsActive && !after.IsActive)
+            {
+                stopped.Add(line);
+            }
+            else if (before.CostPrice != after.CostPrice || before.SellPrice != after.SellPrice)
+            {
+                priced.Add(line);
+            }
+            else if (before.StockQuantity != after.StockQuantity)
+            {
+                stocked.Add(line);
+            }
+
+            line.Product = after;
+        }
+
+        _catalog = catalog;
+        _byId = byId;
+        Allocate();
+        Changed?.Invoke(this, EventArgs.Empty);
+        return new GoodsReceiptCatalogRefresh(priced, stocked, stopped);
     }
 
     /// <summary>The request for <see cref="IGoodsReceiptService.SaveDraftAsync"/>; fails with the blocker.</summary>

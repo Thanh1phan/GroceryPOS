@@ -20,11 +20,26 @@ internal sealed class FakeGoodsReceiptService : IGoodsReceiptService
     /// <summary>Awaited inside a period search when set (to overlap two loads).</summary>
     public Func<Task>? BeforeSearchReturns { get; set; }
 
-    public Task<Result<GoodsReceiptDto>> SaveDraftAsync(SaveGoodsReceiptRequest request, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("The editor saves on its own.");
+    /// <summary>What <see cref="SaveDraftAsync"/> answers (the editor tests set it).</summary>
+    public Func<SaveGoodsReceiptRequest, Result<GoodsReceiptDto>>? OnSave { get; set; }
 
-    public Task<Result<GoodsReceiptCompletion>> CompleteAsync(int receiptId, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("The editor completes on its own.");
+    /// <summary>What <see cref="CompleteAsync"/> answers (the editor tests set it).</summary>
+    public Func<int, Result<GoodsReceiptCompletion>>? OnComplete { get; set; }
+
+    public List<SaveGoodsReceiptRequest> Saves { get; } = new();
+
+    public Task<Result<GoodsReceiptDto>> SaveDraftAsync(SaveGoodsReceiptRequest request, CancellationToken cancellationToken = default)
+    {
+        Saves.Add(request);
+        Calls.Add($"save:{request.Id}");
+        return Task.FromResult((OnSave ?? throw new NotSupportedException("Set OnSave to save drafts."))(request));
+    }
+
+    public Task<Result<GoodsReceiptCompletion>> CompleteAsync(int receiptId, CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"complete:{receiptId}");
+        return Task.FromResult((OnComplete ?? throw new NotSupportedException("Set OnComplete to post receipts."))(receiptId));
+    }
 
     public Task<Result> CancelAsync(int receiptId, string? reason, CancellationToken cancellationToken = default)
     {
