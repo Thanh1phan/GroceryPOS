@@ -130,6 +130,11 @@ public sealed class SupplierReturnService : ISupplierReturnService
             return PurchasingErrors.SupplierNotFound;
         }
 
+        if (request.ExpectedSupplierDebt is { } seen && seen != supplier.DebtBalance)
+        {
+            return SupplierDebtErrors.DebtChanged(seen, supplier.DebtBalance, "phiếu trả hàng");
+        }
+
         GoodsReceipt? receipt = null;
         IReadOnlyDictionary<int, decimal> alreadyReturned = new Dictionary<int, decimal>();
         if (request.GoodsReceiptId is { } receiptId)

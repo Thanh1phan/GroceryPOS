@@ -79,11 +79,29 @@ internal sealed class FakeSupplierReturnService : ISupplierReturnService
     public List<SupplierDocumentFilter> Searches { get; } = new();
     public Error? FailSearchWith { get; set; }
 
-    public Task<Result<ReturnableReceiptDto>> GetReturnableAsync(string receiptCode, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("The return editor loads receipts on its own.");
+    /// <summary>Receipts by code for <see cref="GetReturnableAsync"/> (the editor re-reads them before posting).</summary>
+    public Dictionary<string, ReturnableReceiptDto> Returnable { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public Task<Result<SupplierReturnReceipt>> CreateAsync(CreateSupplierReturnRequest request, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("The return editor posts on its own.");
+    public List<string> ReturnableReads { get; } = new();
+
+    public List<CreateSupplierReturnRequest> Creates { get; } = new();
+
+    /// <summary>Answers <see cref="CreateAsync"/>; unset means the test did not expect a return to be posted.</summary>
+    public Func<CreateSupplierReturnRequest, Result<SupplierReturnReceipt>>? OnCreate { get; set; }
+
+    public Task<Result<ReturnableReceiptDto>> GetReturnableAsync(string receiptCode, CancellationToken cancellationToken = default)
+    {
+        ReturnableReads.Add(receiptCode);
+        return Task.FromResult(Returnable.TryGetValue(receiptCode.Trim(), out var dto)
+            ? Result.Success(dto)
+            : Result.Failure<ReturnableReceiptDto>(PurchasingErrors.ReceiptNotFound));
+    }
+
+    public Task<Result<SupplierReturnReceipt>> CreateAsync(CreateSupplierReturnRequest request, CancellationToken cancellationToken = default)
+    {
+        Creates.Add(request);
+        return Task.FromResult(OnCreate?.Invoke(request) ?? throw new InvalidOperationException("Unexpected supplier return."));
+    }
 
     public Task<Result<SupplierReturnDto>> GetAsync(int returnId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Details.TryGetValue(returnId, out var dto)

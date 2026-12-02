@@ -46,22 +46,22 @@ public sealed class SupplierReturnSheetLine
     public string Unit { get; }
 
     /// <summary>Stock on hand now; goods cannot be returned beyond it.</summary>
-    public decimal StockQuantity { get; }
+    public decimal StockQuantity { get; internal set; }
 
     /// <summary>Current moving-average cost: the value at which the goods leave stock.</summary>
-    public decimal CostPrice { get; }
+    public decimal CostPrice { get; internal set; }
 
     /// <summary>Quantity on the goods receipt (null for a return not tied to a receipt).</summary>
     public decimal? ReceivedQuantity { get; }
 
     /// <summary>Quantity of the receipt line already returned by earlier returns.</summary>
-    public decimal ReturnedBefore { get; }
+    public decimal ReturnedBefore { get; internal set; }
 
     /// <summary>Most that can be returned now: receipt remainder and stock on hand, whichever is smaller.</summary>
-    public decimal MaxQuantity { get; }
+    public decimal MaxQuantity { get; internal set; }
 
     /// <summary>Price used when the user does not type one: landed cost of the receipt line, or the current cost.</summary>
-    public decimal DefaultUnitPrice { get; }
+    public decimal DefaultUnitPrice { get; internal set; }
 
     /// <summary>Upper bound for the return price (landed cost of the receipt line); null = no bound.</summary>
     public decimal? MaxUnitPrice { get; }
@@ -106,6 +106,23 @@ public sealed record SupplierReturnScanResult(SupplierReturnScanOutcome Outcome,
     public bool IsSuccess => Outcome is SupplierReturnScanOutcome.Added or SupplierReturnScanOutcome.Increased;
 }
 
+/// <summary>What <see cref="SupplierReturnSheet.Refresh(ReturnableReceiptDto, IEnumerable{StockItem})"/> changed.</summary>
+/// <param name="Lowered">Picked lines cut to what can still be returned (sold, returned or adjusted meanwhile).</param>
+/// <param name="Updated">Picked lines whose stock, earlier returns or cost changed but whose pick still fits.</param>
+/// <param name="SettlementChanged">Value, refund or debt offset differ (a new supplier debt or cost) with no line lowered.</param>
+public sealed record SupplierReturnRefresh(
+    IReadOnlyList<SupplierReturnSheetLine> Lowered,
+    IReadOnlyList<SupplierReturnSheetLine> Updated,
+    decimal DebtBefore,
+    decimal DebtAfter,
+    bool SettlementChanged)
+{
+    public bool DebtChanged => DebtBefore != DebtAfter;
+
+    /// <summary>The user should look again before posting (what would be posted is not what was on screen).</summary>
+    public bool NeedsReview => Lowered.Count > 0 || SettlementChanged;
+}
+
 /// <summary>
 /// UI-free state of the supplier return screen (phiếu trả hàng NCC <c>TN…</c>). Two modes: against a completed goods
 /// receipt (every receipt line listed, capped by what is left to return, price capped by the landed cost) or a free
@@ -126,7 +143,7 @@ public sealed class SupplierReturnSheet
     ];
 
     private readonly List<SupplierReturnSheetLine> _lines = new();
-    private readonly IReadOnlyList<StockItem> _catalog;
+    private IReadOnlyList<StockItem> _catalog;
     private decimal _manualRefund;
 
     private SupplierReturnSheet(IEnumerable<StockItem> catalog)
@@ -183,7 +200,7 @@ public sealed class SupplierReturnSheet
     public event EventHandler? Changed;
 
     /// <summary>The receipt this return is made against, or null for a free return.</summary>
-    public ReturnableReceiptDto? Receipt { get; private init; }
+    public ReturnableReceiptDto? Receipt { get; private set; }
 
     public bool IsAgainstReceipt => Receipt is not null;
 
@@ -192,7 +209,7 @@ public sealed class SupplierReturnSheet
     public string SupplierName { get; private init; } = string.Empty;
 
     /// <summary>What the store owes the supplier before this return.</summary>
-    public decimal SupplierDebt { get; private init; }
+    public decimal SupplierDebt { get; private set; }
 
     public IReadOnlyList<StockItem> Catalog => _catalog;
 
@@ -514,6 +531,102 @@ public sealed class SupplierReturnSheet
         OnChanged();
     }
 
+    /// <summary>
+    /// Re-applies the receipt as it is now (earlier returns, stock, supplier debt) and the current products, keeping
+    /// the picks, prices and settlement. A pick above what is left is lowered to it.
+    /// </summary>
+    public SupplierReturnRefresh Refresh(ReturnableReceiptDto receipt, IEnumerable<StockItem> catalog)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        if (Receipt is null || Receipt.ReceiptId != receipt.ReceiptId)
+        {
+            throw new InvalidOperationException("The sheet is not a return against this goods receipt.");
+        }
+
+        return Apply(catalog, receipt.SupplierDebtBalance, receipt, (line, product) =>
+        {
+            var fresh = receipt.Lines.FirstOrDefault(l => l.ProductId == line.ProductId);
+            return (
+                fresh?.StockQuantity ?? 0,
+                fresh?.ReturnedQuantity ?? line.ReturnedBefore,
+                fresh?.MaxReturnable ?? 0,
+                product?.CostPrice ?? line.CostPrice);
+        });
+    }
+
+    /// <summary>
+    /// Free return: re-applies the current stock and cost of each product and the supplier's debt now. A product
+    /// gone from the list counts as out of stock; a price left at the default follows the new cost.
+    /// </summary>
+    public SupplierReturnRefresh Refresh(decimal supplierDebt, IEnumerable<StockItem> catalog)
+    {
+        if (IsAgainstReceipt)
+        {
+            throw new InvalidOperationException("A return against a goods receipt is refreshed from the receipt.");
+        }
+
+        return Apply(catalog, supplierDebt, null, (line, product) => (
+            product?.StockQuantity ?? 0,
+            0m,
+            Math.Max(0, product?.StockQuantity ?? 0),
+            product?.CostPrice ?? line.CostPrice));
+    }
+
+    private SupplierReturnRefresh Apply(
+        IEnumerable<StockItem> catalog,
+        decimal supplierDebt,
+        ReturnableReceiptDto? receipt,
+        Func<SupplierReturnSheetLine, StockItem?, (decimal Stock, decimal ReturnedBefore, decimal Max, decimal Cost)> fresh)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        var before = (Total, RefundAmount, DebtOffset);
+        var debtBefore = SupplierDebt;
+        _catalog = catalog.ToList();
+        var lowered = new List<SupplierReturnSheetLine>();
+        var updated = new List<SupplierReturnSheetLine>();
+        foreach (var line in _lines)
+        {
+            var product = _catalog.FirstOrDefault(p => p.ProductId == line.ProductId);
+            var (stock, returnedBefore, max, cost) = fresh(line, product);
+            max = Math.Max(0, max);
+            var changed = stock != line.StockQuantity || returnedBefore != line.ReturnedBefore || max != line.MaxQuantity || cost != line.CostPrice;
+            line.StockQuantity = stock;
+            line.ReturnedBefore = returnedBefore;
+            line.MaxQuantity = max;
+            if (receipt is null && cost != line.CostPrice)
+            {
+                // Free return: the default price is the current cost; a typed price is kept.
+                var followsCost = !line.PriceChanged;
+                line.DefaultUnitPrice = Money.Round(cost);
+                if (followsCost)
+                {
+                    line.UnitPrice = line.DefaultUnitPrice;
+                }
+            }
+
+            line.CostPrice = cost;
+            if (line.Quantity > max)
+            {
+                line.Quantity = max;
+                lowered.Add(line);
+            }
+            else if (changed && line.IsSelected)
+            {
+                updated.Add(line);
+            }
+        }
+
+        if (receipt is not null)
+        {
+            Receipt = receipt;
+        }
+
+        SupplierDebt = supplierDebt;
+        var settlementChanged = lowered.Count == 0 && SelectedLineCount > 0 && before != (Total, RefundAmount, DebtOffset);
+        OnChanged();
+        return new SupplierReturnRefresh(lowered, updated, debtBefore, supplierDebt, settlementChanged);
+    }
+
     /// <summary>The request for <see cref="ISupplierReturnService.CreateAsync"/>, or the blocker as a validation error.</summary>
     public Result<CreateSupplierReturnRequest> BuildRequest()
     {
@@ -532,7 +645,8 @@ public sealed class SupplierReturnSheet
             Receipt?.ReceiptId,
             refund,
             refund > 0 ? RefundMethod : null,
-            Note);
+            Note,
+            ExpectedSupplierDebt: SupplierDebt);
     }
 
     private void OnChanged() => Changed?.Invoke(this, EventArgs.Empty);

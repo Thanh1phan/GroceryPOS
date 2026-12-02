@@ -250,4 +250,137 @@ public class SupplierReturnSheetTests
         Assert.Equal(3_500m, sheet.RefundAmount);
         Assert.Equal(0m, sheet.DebtOffset);
     }
+
+    [Fact]
+    public async Task Receipt_refresh_lowers_picks_that_no_longer_fit_and_keeps_the_rest()
+    {
+        var receipt = await ReceiveAsync();
+        var sheet = SupplierReturnSheet.FromReceipt(receipt, Catalog());
+        sheet.SetQuantity(_milk.Id, 25);
+        sheet.SetQuantity(_yogurt.Id, 4);
+        sheet.SetUnitPrice(_yogurt.Id, 5_000);
+        sheet.SetReason("Hàng lỗi / hư hỏng");
+
+        // Meanwhile the counter sells milk: 50 → 22 on the shelf (20 before + 30 received − 28).
+        _milk.AdjustStock(-28);
+        var refresh = sheet.Refresh((await Returns().GetReturnableAsync(receipt.Code)).Value, Catalog());
+
+        Assert.True(refresh.NeedsReview);
+        Assert.Equal(_milk.Id, Assert.Single(refresh.Lowered).ProductId);
+        Assert.Empty(refresh.Updated);
+        Assert.False(refresh.DebtChanged);
+        Assert.Equal(22m, sheet.LineOf(_milk.Id).Quantity);
+        Assert.Equal(22m, sheet.LineOf(_milk.Id).StockQuantity);
+        Assert.Equal(4m, sheet.LineOf(_yogurt.Id).Quantity);
+        Assert.Equal(5_000m, sheet.LineOf(_yogurt.Id).UnitPrice);
+        Assert.Equal("Hàng lỗi / hư hỏng", sheet.Reason);
+        Assert.True(sheet.CanSubmit);
+    }
+
+    [Fact]
+    public async Task Receipt_refresh_counts_a_return_made_on_another_machine()
+    {
+        var receipt = await ReceiveAsync();
+        var sheet = SupplierReturnSheet.FromReceipt(receipt, Catalog());
+        sheet.SetQuantity(_yogurt.Id, 10);
+        sheet.SetReason("Hàng cận / hết hạn");
+
+        // Another machine already sent 7 yogurts back against the same receipt.
+        Assert.True((await Returns().CreateAsync(new CreateSupplierReturnRequest(
+            _vinamilk.Id, [new SupplierReturnLineInput(_yogurt.Id, 7)], "Hàng lỗi", receipt.ReceiptId))).IsSuccess);
+        var refresh = sheet.Refresh((await Returns().GetReturnableAsync(receipt.Code)).Value, Catalog());
+
+        var line = sheet.LineOf(_yogurt.Id);
+        Assert.Same(line, Assert.Single(refresh.Lowered));
+        Assert.Equal(7m, line.ReturnedBefore);
+        Assert.Equal(3m, line.Quantity);
+        Assert.True(refresh.DebtChanged); // the other return offset the debt
+        Assert.Equal(195_000m - 38_500m, sheet.SupplierDebt);
+
+        var posted = await Returns().CreateAsync(sheet.BuildRequest().Value);
+        Assert.True(posted.IsSuccess, posted.IsFailure ? posted.Error.Message : null);
+    }
+
+    [Fact]
+    public async Task Refresh_with_only_a_stock_change_needs_no_review()
+    {
+        var receipt = await ReceiveAsync();
+        var sheet = SupplierReturnSheet.FromReceipt(receipt, Catalog());
+        sheet.SetQuantity(_milk.Id, 5);
+
+        _milk.AdjustStock(-10);
+        var refresh = sheet.Refresh((await Returns().GetReturnableAsync(receipt.Code)).Value, Catalog());
+
+        Assert.False(refresh.NeedsReview);
+        Assert.Equal(_milk.Id, Assert.Single(refresh.Updated).ProductId);
+        Assert.Equal(5m, sheet.LineOf(_milk.Id).Quantity);
+        Assert.Equal(40m, sheet.LineOf(_milk.Id).StockQuantity);
+    }
+
+    [Fact]
+    public void Free_refresh_follows_new_debt_and_cost_but_keeps_typed_prices()
+    {
+        var sheet = SupplierReturnSheet.ForSupplier(_vinamilk.Id, _vinamilk.Name, 10_000, Catalog());
+        sheet.Scan("4*MI01");                       // 4 × 3.500 = 14.000 → offset 10.000, refund 4.000
+        sheet.Scan("SUA01");
+        Assert.True(sheet.SetUnitPrice(_milk.Id, 6_500).IsSuccess);
+        sheet.SetReason("Hàng bán chậm");
+        Assert.Equal(10_500m, sheet.RefundAmount);
+
+        // A receipt on credit raised the debt and the noodles' average cost moved to 3.600.
+        var catalog = Catalog().Select(p => p.ProductId == _noodles.Id ? p with { CostPrice = 3_600 } : p).ToList();
+        var refresh = sheet.Refresh(50_000, catalog);
+
+        Assert.True(refresh.NeedsReview);
+        Assert.True(refresh.SettlementChanged);
+        Assert.Empty(refresh.Lowered);
+        Assert.Equal((10_000m, 50_000m), (refresh.DebtBefore, refresh.DebtAfter));
+        Assert.Equal(3_600m, sheet.LineOf(_noodles.Id).UnitPrice);   // followed the cost
+        Assert.Equal(6_500m, sheet.LineOf(_milk.Id).UnitPrice);      // typed, kept
+        Assert.Equal(0m, sheet.RefundAmount);
+        Assert.Equal(20_900m, sheet.DebtOffset);
+        Assert.Equal(50_000m, sheet.BuildRequest().Value.ExpectedSupplierDebt);
+    }
+
+    [Fact]
+    public void Free_refresh_treats_a_product_gone_from_the_list_as_out_of_stock()
+    {
+        var sheet = SupplierReturnSheet.ForSupplier(_vinamilk.Id, _vinamilk.Name, 0, Catalog());
+        sheet.Scan("2*MI01");
+        sheet.SetReason("Hàng bán chậm");
+
+        var refresh = sheet.Refresh(0, Catalog().Where(p => p.ProductId != _noodles.Id).ToList());
+
+        Assert.Same(sheet.LineOf(_noodles.Id), Assert.Single(refresh.Lowered));
+        Assert.True(sheet.LineOf(_noodles.Id).IsExhausted);
+        Assert.False(sheet.CanSubmit);
+    }
+
+    [Fact]
+    public void Refresh_refuses_the_wrong_mode()
+    {
+        var sheet = SupplierReturnSheet.ForSupplier(_vinamilk.Id, _vinamilk.Name, 0, Catalog());
+        var receipt = new ReturnableReceiptDto(1, "PN1", DateTimeOffset.UnixEpoch, _vinamilk.Id, _vinamilk.Name, 0, []);
+
+        Assert.Throws<InvalidOperationException>(() => sheet.Refresh(receipt, Catalog()));
+    }
+
+    [Fact]
+    public async Task Service_refuses_a_return_settled_against_an_old_debt()
+    {
+        var receipt = await ReceiveAsync();
+        var sheet = SupplierReturnSheet.FromReceipt(receipt, Catalog());
+        sheet.SetQuantity(_milk.Id, 2);
+        sheet.SetReason("Hàng lỗi / hư hỏng");
+        _vinamilk.PayDebt(95_000); // phiếu chi on another machine: 195.000 → 100.000
+
+        var stale = await Returns().CreateAsync(sheet.BuildRequest().Value);
+
+        Assert.Equal(SupplierDebtErrors.DebtChangedCode, stale.Error.Code);
+        Assert.Contains("phiếu trả hàng", stale.Error.Message);
+        Assert.Equal(50m, _milk.StockQuantity); // nothing posted
+
+        sheet.Refresh((await Returns().GetReturnableAsync(receipt.Code)).Value, Catalog());
+        Assert.True((await Returns().CreateAsync(sheet.BuildRequest().Value)).IsSuccess);
+    }
 }

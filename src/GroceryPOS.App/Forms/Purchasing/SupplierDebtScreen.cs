@@ -297,7 +297,8 @@ internal sealed class SupplierDebtScreen : BaseUserControl, ISupplierDebtView
 
     SupplierReturnReceipt? ISupplierDebtView.OpenReturnEditor(IReadOnlyList<StockItem> catalog, IReadOnlyList<SupplierDto> suppliers, int? supplierId)
     {
-        using var editor = new SupplierReturnEditorForm(_scopeFactory, catalog, suppliers, supplierId: supplierId);
+        using var editor = new SupplierReturnEditorForm(
+            _services.GetRequiredService<SupplierReturnEditorPresenter>().For(catalog, suppliers), supplierId: supplierId);
         return editor.ShowDialog(this) == DialogResult.OK ? editor.Posted : null;
     }
 

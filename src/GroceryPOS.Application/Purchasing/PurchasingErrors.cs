@@ -37,8 +37,9 @@ public static class SupplierDebtErrors
     /// <summary>Code of <see cref="DebtChanged"/>, for callers that refresh the payment dialog.</summary>
     public const string DebtChangedCode = "supplier.debt_changed";
 
-    public static Error DebtChanged(decimal seen, decimal current) =>
-        new(DebtChangedCode, $"Công nợ nhà cung cấp đã thay đổi từ {Vnd.Format(seen)} thành {Vnd.Format(current)} (có phiếu nhập, phiếu chi hoặc trả hàng mới). Vui lòng kiểm tra lại số tiền trước khi lập phiếu chi.");
+    /// <param name="document">What the user was about to make ("phiếu chi", "phiếu trả hàng").</param>
+    public static Error DebtChanged(decimal seen, decimal current, string document = "phiếu chi") =>
+        new(DebtChangedCode, $"Công nợ nhà cung cấp đã thay đổi từ {Vnd.Format(seen)} thành {Vnd.Format(current)} (có phiếu nhập, phiếu chi hoặc trả hàng mới). Vui lòng kiểm tra lại số tiền trước khi lập {document}.");
 
     public static readonly Error ViewForbidden = Error.Forbidden("Bạn không có quyền xem công nợ nhà cung cấp.");
 }

@@ -112,6 +112,11 @@ public sealed record ReturnableReceiptDto(
 /// <summary>One product to return; <see cref="UnitPrice"/> null = landed cost of the receipt line (or current cost).</summary>
 public sealed record SupplierReturnLineInput(int ProductId, decimal Quantity, decimal? UnitPrice = null);
 
+/// <summary>
+/// Return goods to a supplier. <paramref name="ExpectedSupplierDebt"/> is the debt the settlement was worked out
+/// against; when the stored debt differs (a receipt, payment or return on another machine meanwhile) the return is
+/// refused with <see cref="SupplierDebtErrors.DebtChanged"/> instead of offsetting against an old figure.
+/// </summary>
 public sealed record CreateSupplierReturnRequest(
     int SupplierId,
     IReadOnlyList<SupplierReturnLineInput> Lines,
@@ -119,7 +124,8 @@ public sealed record CreateSupplierReturnRequest(
     int? GoodsReceiptId = null,
     decimal RefundAmount = 0,
     PaymentMethod? RefundMethod = null,
-    string? Note = null);
+    string? Note = null,
+    decimal? ExpectedSupplierDebt = null);
 
 public sealed record SupplierReturnLineDto(
     int ProductId,
