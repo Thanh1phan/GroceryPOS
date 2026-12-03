@@ -38,10 +38,10 @@ public sealed class PosPresenterTests
         public decimal? QuantityAnswer { get; set; }
         public (bool, DiscountInput?) DiscountAnswer { get; set; } = (false, null);
         public PosProductDto? SearchAnswer { get; set; }
-        public PosProductDto? PriceCheckAnswer { get; set; }
+        public PriceCheckPick? PriceCheckAnswer { get; set; }
         public Func<ShiftSummaryDto?>? OpenShiftAnswer { get; set; }
         public (bool, string?) ParkAnswer { get; set; } = (true, "Chị Lan");
-        public Func<(Guid?, int)> ParkedAnswer { get; set; } = () => (null, 0);
+        public Func<(Guid?, int?)> ParkedAnswer { get; set; } = () => (null, 0);
         public string? ReprintAnswer { get; set; }
         public bool PrintAnswer { get; set; }
         public List<ReceiptData> Receipts { get; } = new();
@@ -98,7 +98,7 @@ public sealed class PosPresenterTests
             return SearchAnswer;
         }
 
-        public PosProductDto? PriceCheck()
+        public PriceCheckPick? PriceCheck()
         {
             Dialogs.Add("price-check");
             return PriceCheckAnswer;
@@ -116,7 +116,7 @@ public sealed class PosPresenterTests
             return ParkAnswer;
         }
 
-        public (Guid? Chosen, int Remaining) PickParkedOrder(bool cartBusy)
+        public (Guid? Chosen, int? Remaining) PickParkedOrder(bool cartBusy)
         {
             Dialogs.Add($"parked:{cartBusy}");
             return ParkedAnswer();
@@ -358,11 +358,13 @@ public sealed class PosPresenterTests
     public async Task Price_check_can_add_the_product()
     {
         var (_, presenter, view) = await CreateStartedAsync();
-        view.PriceCheckAnswer = Milk;
+        view.PriceCheckAnswer = new PriceCheckPick(Milk, 3);
 
         presenter.PriceCheck();
 
-        Assert.Equal("SUA01", Assert.Single(presenter.Cart.Lines).Code);
+        var line = Assert.Single(presenter.Cart.Lines);
+        Assert.Equal("SUA01", line.Code);
+        Assert.Equal(3, line.Quantity);
         Assert.Equal("scan", view.Focus[^1]);
     }
 
@@ -662,6 +664,21 @@ public sealed class PosPresenterTests
         Assert.Equal("MI01", Assert.Single(presenter.Cart.Lines).Code);
         Assert.DoesNotContain("resume", host.ParkedOrders.Calls);
         Assert.Equal("Đã đạt tối đa 10 đơn tạm.", Assert.Single(view.Warnings));
+    }
+
+    [Fact]
+    public async Task An_unreadable_parked_list_leaves_the_badge_as_it_was()
+    {
+        var (host, presenter, view) = await CreateStartedAsync();
+        await presenter.ScanAsync("SUA01");
+        await presenter.ParkAsync();
+        var counts = view.ParkedCounts.Count;
+        view.ParkedAnswer = () => (null, null);
+
+        await presenter.ShowParkedAsync();
+
+        Assert.Equal(counts, view.ParkedCounts.Count);
+        Assert.Equal(1, view.ParkedCounts[^1]);
     }
 
     // ---- Tender --------------------------------------------------------------------------------

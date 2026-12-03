@@ -53,8 +53,8 @@ public interface IPosView : IView
     /// <summary>F3 product search; the chosen product or null.</summary>
     PosProductDto? SearchProduct(string term);
 
-    /// <summary>F12 price check; the product the cashier chose to sell, or null.</summary>
-    PosProductDto? PriceCheck();
+    /// <summary>F12 price check; the product (and "3*mã" quantity) the cashier chose to sell, or null.</summary>
+    PriceCheckPick? PriceCheck();
 
     /// <summary>Open-shift dialog; the opened shift or null when the cashier backed out.</summary>
     ShiftSummaryDto? OpenShift(decimal suggestedFloat, string? cashierName);
@@ -62,8 +62,11 @@ public interface IPosView : IView
     /// <summary>F10 label prompt; Ok = false when the cashier backed out.</summary>
     (bool Ok, string? Label) AskParkLabel(int lineCount, decimal total, string defaultLabel);
 
-    /// <summary>F11 parked-orders list; the order to resume (or null) and how many orders are left parked.</summary>
-    (Guid? Chosen, int Remaining) PickParkedOrder(bool cartBusy);
+    /// <summary>
+    /// F11 parked-orders list; the order to resume (or null) and how many orders are left parked (null when the list
+    /// could not be read – the badge is then left as it was).
+    /// </summary>
+    (Guid? Chosen, int? Remaining) PickParkedOrder(bool cartBusy);
 
     /// <summary>Ctrl+P invoice number prompt (pre-filled); null when the cashier backed out.</summary>
     string? AskReprintCode(string? lastCode);
@@ -312,9 +315,9 @@ public sealed class PosPresenter : Presenter<IPosView>
             return;
         }
 
-        if (View.PriceCheck() is { } product && ViewAlive)
+        if (View.PriceCheck() is { } pick && ViewAlive)
         {
-            AddToCart(product, 1);
+            AddToCart(pick.Product, pick.Quantity);
         }
 
         if (ViewAlive)
@@ -782,7 +785,11 @@ public sealed class PosPresenter : Presenter<IPosView>
                 return;
             }
 
-            View.ShowParkedCount(remaining);
+            if (remaining is { } count)
+            {
+                View.ShowParkedCount(count);
+            }
+
             if (chosen is not { } id || (!Cart.IsEmpty && !await ParkCurrentAsync(null)) || !ViewAlive)
             {
                 return;

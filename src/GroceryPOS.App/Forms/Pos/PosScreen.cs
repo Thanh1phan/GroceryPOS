@@ -645,10 +645,10 @@ internal sealed class PosScreen : BaseUserControl, IPosView
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedProduct : null;
     }
 
-    PosProductDto? IPosView.PriceCheck()
+    PriceCheckPick? IPosView.PriceCheck()
     {
-        using var dialog = new PriceCheckDialog(_scopeFactory, canAdd: true);
-        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedProduct : null;
+        using var dialog = new PriceCheckDialog(_services.GetRequiredService<PriceCheckPresenter>().For(allowAdd: true));
+        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.Selected : null;
     }
 
     ShiftSummaryDto? IPosView.OpenShift(decimal suggestedFloat, string? cashierName)
@@ -663,9 +663,10 @@ internal sealed class PosScreen : BaseUserControl, IPosView
         return dialog.ShowDialog(this) == DialogResult.OK ? (true, dialog.OrderLabel) : (false, null);
     }
 
-    (Guid? Chosen, int Remaining) IPosView.PickParkedOrder(bool cartBusy)
+    (Guid? Chosen, int? Remaining) IPosView.PickParkedOrder(bool cartBusy)
     {
-        using var dialog = new ParkedOrdersDialog(_scopeFactory, _clock, _presenter.Options.StoreUtcOffset, cartBusy);
+        using var dialog = new ParkedOrdersDialog(
+            _services.GetRequiredService<ParkedOrdersPresenter>().For(cartBusy, _presenter.Options.StoreUtcOffset));
         var answer = dialog.ShowDialog(this);
         return (answer == DialogResult.OK ? dialog.SelectedOrderId : null, dialog.RemainingCount);
     }

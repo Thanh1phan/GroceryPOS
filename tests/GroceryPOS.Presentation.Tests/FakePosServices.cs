@@ -129,9 +129,31 @@ internal sealed class FakeParkedOrderService : IParkedOrderService
         return Task.FromResult(Result.Success(order));
     }
 
+    /// <summary>Thrown by <see cref="ListAsync"/> (e.g. an unreadable parked-orders file).</summary>
+    public Exception? ListThrows { get; set; }
+
+    /// <summary>Errors <see cref="DiscardAsync"/> returns for given orders.</summary>
+    public Dictionary<Guid, Error> DiscardErrors { get; } = new();
+
+    /// <summary>Adds a parked order directly (with its own time and label).</summary>
+    public ParkedOrder Add(string label, DateTimeOffset parkedAt, int lines = 1, decimal total = 10_000, string? customer = null)
+    {
+        var order = new ParkedOrder(
+            Guid.NewGuid(), label, parkedAt, 1, "Thu ngân An",
+            Enumerable.Range(1, lines).Select(i => new ParkedLine(i, $"SP{i:00}", $"Sản phẩm {i}", "cái", 5_000, 1, null)).ToList(),
+            null, customer, null, null, null, total);
+        _orders.Add((order, new List<(PosProductDto Product, decimal Quantity)>()));
+        return order;
+    }
+
     public Task<IReadOnlyList<ParkedOrder>> ListAsync(CancellationToken cancellationToken = default)
     {
         Calls.Add("list");
+        if (ListThrows is { } ex)
+        {
+            return Task.FromException<IReadOnlyList<ParkedOrder>>(ex);
+        }
+
         IReadOnlyList<ParkedOrder> list = _orders.Select(o => o.Order).ToList();
         return Task.FromResult(list);
     }
@@ -158,6 +180,16 @@ internal sealed class FakeParkedOrderService : IParkedOrderService
         return Task.FromResult(Result.Success(new ParkedOrderResume(order, lines.Count, ResumeNotices.ToList())));
     }
 
-    public Task<Result> DiscardAsync(Guid id, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException();
+    public Task<Result> DiscardAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"discard:{_orders.Find(o => o.Order.Id == id).Order?.Label}");
+        if (DiscardErrors.TryGetValue(id, out var error))
+        {
+            return Task.FromResult(Result.Failure(error));
+        }
+
+        return Task.FromResult(_orders.RemoveAll(o => o.Order.Id == id) > 0
+            ? Result.Success()
+            : Result.Failure(Error.NotFound("Đơn lưu tạm không còn (có thể đã được gọi lại hoặc xóa).")));
+    }
 }

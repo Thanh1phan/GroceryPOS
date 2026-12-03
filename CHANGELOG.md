@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03
+- **Kiểm tra giá (F12) and Đơn đang chờ (F11) moved to MVP**: both dialogs are now passive views of `Presentation.Sales.PriceCheckPresenter` and `ParkedOrdersPresenter` (resolved through DI from Bán hàng); the card texts, stock badge, summary line and button states come from the presenters.
+- **Price check no longer sells at a stale price**: "Thêm vào giỏ" re-reads the product first – a price changed while the dialog stood open shows "Giá vừa đổi từ 32.000 ₫ thành 34.000 ₫…" and needs a second press; a product stopped meanwhile is named in red instead of being added. A slow lookup can no longer overwrite the product scanned after it (newest scan wins), and adding waits until scans are looked up.
+- **"3*mã" in the price check**: shows "3 vỉ × 30.000 ₫ = 90.000 ₫", warns "Không đủ · chỉ còn 2 vỉ", and "Thêm vào giỏ" adds that quantity (before, always 1).
+- **Đơn đang chờ**: a summary line counts orders and those left more than 12 hours; new "Xóa đơn cũ (N)" clears all forgotten orders after one red confirmation; after deleting an order the cursor moves to the next one. A parked-orders file that cannot be read is shown in red instead of an unhandled error, and the POS badge keeps its count.
+- 19 new tests (Domain 149, Application 506, Infrastructure 63, UI.Controls 444, Presentation 522 – all passing).
+
 ## 2026-12-02
 - **Trả hàng nhà cung cấp editor moved to MVP**: the editor is now a passive `BaseForm` view of `Presentation.Purchasing.SupplierReturnEditorPresenter` (resolved through DI from Công nợ NCC); receipt / supplier mode, scan, F3/F7, Space/+/−/Del on rows, the line editor, settlement, reason, cell colours, status line and F9 come from the presenter over the tested `SupplierReturnSheet`.
 - **No more posting on stale stock or debt**: the editor read stock, earlier returns and the supplier's debt once, so a return prepared while the counter kept selling was refused by the service ("Không đủ tồn kho…"), and a debt changed elsewhere silently gave the wrong refund/offset split. F9 now re-reads the receipt (or the products) and the debt first (`SupplierReturnSheet.Refresh`): a pick that no longer fits is lowered with "Đã giảm số lượng trả ở N dòng…", a settlement changed by a new debt stops with "Công nợ nhà cung cấp đã thay đổi từ … thành …" and the new figures; a stock-only or debt-only change is mentioned in the confirmation. In a free return a price left at the default follows the new cost, a typed price is kept.

@@ -1,45 +1,39 @@
 using GroceryPOS.Application.Sales;
+using GroceryPOS.Presentation.Sales;
 using GroceryPOS.UI.Controls.Buttons;
 using GroceryPOS.UI.Controls.Feedback;
 using GroceryPOS.UI.Controls.Grids;
 using GroceryPOS.UI.Controls.Icons;
 using GroceryPOS.UI.Controls.Theming;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace GroceryPOS.App.Forms.Pos;
 
 /// <summary>
-/// Đơn đang chờ (F11): parked carts, oldest first. Enter / double-click resumes, Delete discards after a confirmation.
-/// Orders parked more than <see cref="ParkedOrderRules.StaleAfter"/> ago are shown in amber as probably forgotten.
+/// Đơn đang chờ (F11): parked carts, oldest first. Enter / double-click resumes, Delete discards after a confirmation,
+/// "Xóa đơn cũ" clears every order left more than <see cref="ParkedOrderRules.StaleAfter"/> (shown in amber).
+/// Passive MVP view of <see cref="ParkedOrdersPresenter"/>.
 /// </summary>
-internal sealed class ParkedOrdersDialog : Form
+internal sealed class ParkedOrdersDialog : Form, IParkedOrdersView
 {
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly TimeProvider _clock;
-    private readonly TimeSpan _storeOffset;
+    private readonly ParkedOrdersPresenter _presenter;
+    private readonly ToneLabel _summary;
     private readonly ModernDataGrid _grid;
     private readonly ModernButton _resume;
     private readonly ModernButton _discard;
+    private readonly ModernButton _discardStale;
 
-    public ParkedOrdersDialog(IServiceScopeFactory scopeFactory, TimeProvider clock, TimeSpan storeOffset, bool cartBusy)
+    public ParkedOrdersDialog(ParkedOrdersPresenter presenter)
     {
-        _scopeFactory = scopeFactory;
-        _clock = clock;
-        _storeOffset = storeOffset;
+        _presenter = presenter;
         Text = "Đơn đang chờ";
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
-        ClientSize = new Size(900, 480);
+        ClientSize = new Size(900, 500);
+        MinimumSize = new Size(640, 360);
         Padding = new Padding(16);
 
-        var hint = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 30,
-            Text = cartBusy
-                ? "Đơn đang bán sẽ được lưu tạm trước khi gọi lại đơn đã chọn."
-                : "Chọn đơn để tiếp tục bán. Giá được cập nhật theo bảng giá hiện tại.",
-        };
+        var hint = new Label { Dock = DockStyle.Top, Height = 26, Text = presenter.Hint };
+        _summary = new ToneLabel { Dock = DockStyle.Top, Height = 26, Tone = LabelTone.Muted };
 
         _grid = new ModernDataGrid
         {
@@ -49,18 +43,18 @@ internal sealed class ParkedOrdersDialog : Form
             PageSize = ParkedOrderRules.MaxParked,
             EmptyText = "Không có đơn nào đang chờ.",
         };
-        _grid.AddTextColumn(nameof(Row.Label), "Đơn", width: 170);
-        _grid.AddTextColumn(nameof(Row.Preview), "Sản phẩm");
-        _grid.AddNumberColumn(nameof(Row.LineCount), "Mặt hàng", width: 80);
-        _grid.AddMoneyColumn(nameof(Row.Total), "Tạm tính", width: 120);
-        _grid.AddTextColumn(nameof(Row.Customer), "Khách hàng", width: 140);
-        _grid.AddTextColumn(nameof(Row.ParkedBy), "Người lưu", width: 120);
-        _grid.AddTextColumn(nameof(Row.Age), "Lưu lúc", width: 110);
+        _grid.AddTextColumn(nameof(ParkedOrderRow.Label), "Đơn", width: 170);
+        _grid.AddTextColumn(nameof(ParkedOrderRow.Preview), "Sản phẩm");
+        _grid.AddNumberColumn(nameof(ParkedOrderRow.LineCount), "Mặt hàng", width: 80);
+        _grid.AddMoneyColumn(nameof(ParkedOrderRow.Total), "Tạm tính", width: 120);
+        _grid.AddTextColumn(nameof(ParkedOrderRow.Customer), "Khách hàng", width: 140);
+        _grid.AddTextColumn(nameof(ParkedOrderRow.ParkedBy), "Người lưu", width: 120);
+        _grid.AddTextColumn(nameof(ParkedOrderRow.Age), "Lưu lúc", width: 110);
         _grid.RowActivated += (_, _) => Resume();
-        _grid.SelectionChanged += (_, _) => UpdateButtons();
+        _grid.SelectionChanged += (_, _) => Render();
         _grid.InnerGrid.CellFormatting += (_, e) =>
         {
-            if (e.RowIndex >= 0 && _grid.InnerGrid.Rows[e.RowIndex].DataBoundItem is Row { IsStale: true })
+            if (e.RowIndex >= 0 && _grid.InnerGrid.Rows[e.RowIndex].DataBoundItem is ParkedOrderRow { IsStale: true })
             {
                 e.CellStyle!.ForeColor = ThemeManager.Current.Colors.Warning;
             }
@@ -70,36 +64,45 @@ internal sealed class ParkedOrdersDialog : Form
             if (e.KeyCode == Keys.Delete)
             {
                 e.Handled = true;
-                await DiscardAsync();
+                await _presenter.DiscardAsync(_grid.GetSelected<ParkedOrderRow>());
             }
         };
 
-        _resume = new ModernButton { Text = "Gọi lại (Enter)", Variant = ButtonVariant.Primary, IconGlyph = Glyphs.Cart, Dock = DockStyle.Right, Width = 160 };
+        _resume = new ModernButton { Text = "Gọi lại (Enter)", Variant = ButtonVariant.Primary, IconGlyph = Glyphs.Cart, Dock = DockStyle.Right, AutoFitWidth = true };
         _resume.Click += (_, _) => Resume();
-        _discard = new ModernButton { Text = "Xóa đơn (Del)", Variant = ButtonVariant.Danger, IconGlyph = Glyphs.Delete, Dock = DockStyle.Left, Width = 150 };
-        _discard.Click += async (_, _) => await DiscardAsync();
-        var close = new ModernButton { Text = "Đóng (Esc)", Variant = ButtonVariant.Secondary, Dock = DockStyle.Right, Width = 120, DialogResult = DialogResult.Cancel };
+        _discard = new ModernButton { Text = "Xóa đơn (Del)", Variant = ButtonVariant.Danger, IconGlyph = Glyphs.Delete, Dock = DockStyle.Left, AutoFitWidth = true };
+        _discard.Click += async (_, _) => await _presenter.DiscardAsync(_grid.GetSelected<ParkedOrderRow>());
+        _discardStale = new ModernButton { Text = presenter.DiscardStaleText, Variant = ButtonVariant.Secondary, IconGlyph = Glyphs.Delete, Dock = DockStyle.Left, AutoFitWidth = true, Visible = false };
+        _discardStale.Click += async (_, _) => await _presenter.DiscardStaleAsync();
+        var close = new ModernButton { Text = "Đóng (Esc)", Variant = ButtonVariant.Secondary, Dock = DockStyle.Right, AutoFitWidth = true, DialogResult = DialogResult.Cancel };
         var footer = new Panel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(0, 12, 0, 0) };
-        footer.Controls.AddRange([_resume, new Panel { Dock = DockStyle.Right, Width = 8 }, close, _discard]);
+        footer.Controls.AddRange([_resume, new Panel { Dock = DockStyle.Right, Width = 8 }, close, _discardStale, new Panel { Dock = DockStyle.Left, Width = 8 }, _discard]);
 
         CancelButton = close;
         Controls.Add(_grid);
+        Controls.Add(_summary);
         Controls.Add(hint);
         Controls.Add(footer);
 
+        _presenter.Attach(this);
         Load += async (_, _) =>
         {
             ThemeManager.Track(this);
-            await LoadAsync();
-            _grid.InnerGrid.Focus();
+            await _presenter.LoadAsync();
+            if (IsAlive)
+            {
+                _grid.InnerGrid.Focus();
+            }
         };
     }
 
     /// <summary>The order the cashier chose to resume.</summary>
-    public Guid? SelectedOrderId { get; private set; }
+    public Guid? SelectedOrderId => _presenter.Chosen;
 
-    /// <summary>Orders still parked when the dialog closed (for the badge on the POS button).</summary>
-    public int RemainingCount { get; private set; }
+    /// <summary>Orders still parked when the dialog closed (for the POS badge); null when the list could not be read.</summary>
+    public int? RemainingCount => _presenter.Remaining;
+
+    public bool IsAlive => !IsDisposed && !Disposing && IsHandleCreated;
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
@@ -112,90 +115,53 @@ internal sealed class ParkedOrdersDialog : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    private async Task LoadAsync()
-    {
-        using var scope = _scopeFactory.CreateScope();
-        var orders = await scope.ServiceProvider.GetRequiredService<IParkedOrderService>().ListAsync();
-        if (IsDisposed)
-        {
-            return;
-        }
-
-        var now = _clock.GetUtcNow();
-        RemainingCount = orders.Count;
-        _grid.SetItems(orders.Select(o => new Row(o, now, _storeOffset)).ToList());
-        UpdateButtons();
-    }
-
-    private void UpdateButtons()
-    {
-        var selected = _grid.GetSelected<Row>() is not null;
-        _resume.Enabled = selected;
-        _discard.Enabled = selected;
-    }
-
     private void Resume()
     {
-        if (_grid.GetSelected<Row>() is { } row)
+        if (_presenter.Resume(_grid.GetSelected<ParkedOrderRow>()))
         {
-            SelectedOrderId = row.Id;
             DialogResult = DialogResult.OK;
         }
     }
 
-    private async Task DiscardAsync()
+    public void ShowRows(IReadOnlyList<ParkedOrderRow> rows, Guid? select)
     {
-        if (_grid.GetSelected<Row>() is not { } row)
+        _grid.SetItems(rows.ToList());
+        if (select is { } id)
         {
-            return;
-        }
-
-        if (!ModernDialog.Confirm(
-                this,
-                $"Xóa đơn lưu tạm \"{row.Label}\" ({row.LineCount} mặt hàng)? Khách sẽ phải quét lại từ đầu.",
-                "Xóa đơn lưu tạm",
-                "Xóa đơn",
-                "Giữ lại",
-                danger: true))
-        {
-            return;
-        }
-
-        using (var scope = _scopeFactory.CreateScope())
-        {
-            var result = await scope.ServiceProvider.GetRequiredService<IParkedOrderService>().DiscardAsync(row.Id);
-            if (result.IsFailure)
+            foreach (DataGridViewRow row in _grid.InnerGrid.Rows)
             {
-                ModernDialog.Warning(this, result.Error.Message, "Xóa đơn lưu tạm");
+                if (row.DataBoundItem is ParkedOrderRow item && item.Id == id)
+                {
+                    row.Selected = true;
+                    _grid.InnerGrid.CurrentCell = row.Cells[0];
+                    break;
+                }
             }
         }
-
-        await LoadAsync();
     }
 
-    private sealed class Row
+    public void Render()
     {
-        public Row(ParkedOrder order, DateTimeOffset now, TimeSpan storeOffset)
-        {
-            Id = order.Id;
-            Label = order.Label;
-            Preview = order.Preview;
-            LineCount = order.LineCount;
-            Total = order.Total;
-            Customer = order.CustomerName ?? string.Empty;
-            ParkedBy = order.ParkedByName;
-            Age = ParkedOrderRules.Age(order.ParkedAt, now, storeOffset);
-            IsStale = ParkedOrderRules.IsStale(order.ParkedAt, now);
-        }
-
-        public Guid Id { get; }
-        public string Label { get; }
-        public string Preview { get; }
-        public int LineCount { get; }
-        public decimal Total { get; }
-        public string Customer { get; }
-        public string ParkedBy { get; }
-        public string Age { get; }
-        public bool IsStale { get; }
+        var (text, tone) = _presenter.Summary;
+        _summary.Text = text;
+        _summary.Tone = tone.ToLabelTone();
+        var usable = _presenter.CanUse(_grid.GetSelected<ParkedOrderRow>());
+        _resume.Enabled = usable;
+        _discard.Enabled = usable;
+        _discardStale.Text = _presenter.DiscardStaleText;
+        _discardStale.Visible = _presenter.StaleCount > 0;
+        _discardStale.Enabled = _presenter.CanDiscardStale;
+        UseWaitCursor = _presenter.IsBusy;
     }
+
+    public void ShowWarning(string message, string title) => ModernDialog.Warning(this, message, title);
+
+    public void ShowInfo(string message, string title) => ModernDialog.Info(this, message, title);
+
+    public bool Confirm(string message, string title, string confirmText, bool danger = false) =>
+        ModernDialog.Confirm(this, message, title, confirmText, "Giữ lại", danger: danger);
+
+    public void ToastSuccess(string message, string? title = null) => Toaster.Success(this, message, title);
+
+    public void ToastError(string message, string? title = null) => Toaster.Error(this, message, title);
 }
