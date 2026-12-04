@@ -32,7 +32,6 @@ internal sealed class PosScreen : BaseUserControl, IPosView
     private const int SidePanelWidth = 400;
 
     private readonly IServiceProvider _services;
-    private readonly IServiceScopeFactory _scopeFactory;
     private readonly PosPresenter _presenter;
     private readonly ToneLabel _shiftInfo;
     private readonly ModernButton _openShift;
@@ -80,7 +79,6 @@ internal sealed class PosScreen : BaseUserControl, IPosView
     public PosScreen(IServiceProvider services)
     {
         _services = services;
-        _scopeFactory = services.GetRequiredService<IServiceScopeFactory>();
         _presenter = services.GetRequiredService<PosPresenter>();
         _clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
         _canDiscount = _presenter.CanDiscount;
@@ -639,10 +637,10 @@ internal sealed class PosScreen : BaseUserControl, IPosView
         return dialog.ShowDialog(this) == DialogResult.OK ? (true, dialog.Discount) : (false, null);
     }
 
-    PosProductDto? IPosView.SearchProduct(string term)
+    ProductSearchPick? IPosView.SearchProduct(string term)
     {
-        using var dialog = new PosProductSearchDialog(_scopeFactory, term);
-        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedProduct : null;
+        using var dialog = new PosProductSearchDialog(_services.GetRequiredService<ProductSearchPresenter>().For(term));
+        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.Selected : null;
     }
 
     PriceCheckPick? IPosView.PriceCheck()

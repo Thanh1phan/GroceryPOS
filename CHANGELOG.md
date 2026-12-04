@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-04
+- **Tìm sản phẩm (F3) moved to MVP** – the last code-behind dialog of the M2 migration: the dialog is now a passive view of `Presentation.Sales.ProductSearchPresenter` (resolved through DI from Bán hàng); result rows, the stock colours and a new status line ("Tìm thấy 3 sản phẩm · số lượng 2.", "Hiển thị 50 sản phẩm đầu tiên – gõ thêm để thu hẹp.") come from the presenter.
+- **Enter no longer picks the previous term's product**: typing a name and pressing Enter before the 250 ms search pause picked whatever row was still selected from the earlier term. Enter now searches the typed term first – one match is picked, several wait in the list with the cursor on them. A slow search can no longer replace the results of the term typed after it, and a search error is shown in red (Enter retries) instead of an unhandled exception.
+- **Picked product is re-read**: a price changed while the list stood open is shown ("Giá … vừa đổi từ 4.500 ₫ thành 5.000 ₫…") and needs a second Enter; a product stopped meanwhile is named in red and removed from the list.
+- **Quantity can be changed in the dialog**: "2*mì" from the scan box now opens the search as "2*mì", rows without enough stock for that quantity show "· không đủ", and editing it to "4*mì" adds 4.
+- 13 new tests (Domain 149, Application 506, Infrastructure 63, UI.Controls 444, Presentation 535 – all passing).
+
 ## 2026-12-03
 - **Kiểm tra giá (F12) and Đơn đang chờ (F11) moved to MVP**: both dialogs are now passive views of `Presentation.Sales.PriceCheckPresenter` and `ParkedOrdersPresenter` (resolved through DI from Bán hàng); the card texts, stock badge, summary line and button states come from the presenters.
 - **Price check no longer sells at a stale price**: "Thêm vào giỏ" re-reads the product first – a price changed while the dialog stood open shows "Giá vừa đổi từ 32.000 ₫ thành 34.000 ₫…" and needs a second press; a product stopped meanwhile is named in red instead of being added. A slow lookup can no longer overwrite the product scanned after it (newest scan wins), and adding waits until scans are looked up.

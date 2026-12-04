@@ -38,6 +38,9 @@ public sealed class PosPresenterTests
         public decimal? QuantityAnswer { get; set; }
         public (bool, DiscountInput?) DiscountAnswer { get; set; } = (false, null);
         public PosProductDto? SearchAnswer { get; set; }
+
+        /// <summary>Quantity the cashier changed to in the dialog (null keeps the term's "2*" prefix).</summary>
+        public decimal? SearchQuantity { get; set; }
         public PriceCheckPick? PriceCheckAnswer { get; set; }
         public Func<ShiftSummaryDto?>? OpenShiftAnswer { get; set; }
         public (bool, string?) ParkAnswer { get; set; } = (true, "Chị Lan");
@@ -92,10 +95,10 @@ public sealed class PosPresenterTests
             return DiscountAnswer;
         }
 
-        public PosProductDto? SearchProduct(string term)
+        public ProductSearchPick? SearchProduct(string term)
         {
             Dialogs.Add($"search:{term}");
-            return SearchAnswer;
+            return SearchAnswer is { } product ? new ProductSearchPick(product, SearchQuantity ?? PosCart.ParseScan(term).Quantity) : null;
         }
 
         public PriceCheckPick? PriceCheck()
@@ -308,7 +311,7 @@ public sealed class PosPresenterTests
 
         view.SearchAnswer = null;
         await presenter.ScanAsync("2*mì");
-        Assert.Equal("search:mì", view.Dialogs[^1]);
+        Assert.Equal("search:2*mì", view.Dialogs[^1]); // the dialog gets the quantity so it can be changed there
         Assert.Equal("2*mì", view.ScanText); // backing out of the list keeps what was typed
 
         view.ScanText = string.Empty;
@@ -316,6 +319,19 @@ public sealed class PosPresenterTests
         await presenter.ScanAsync("2*mì");
         Assert.Equal(2, presenter.Cart.Lines.Single(l => l.Code == "MI02").Quantity);
         Assert.Equal(string.Empty, view.ScanText);
+    }
+
+    [Fact]
+    public async Task The_quantity_chosen_in_the_search_dialog_is_the_one_added()
+    {
+        var (_, presenter, view) = await CreateStartedAsync();
+        view.SearchAnswer = Noodles2;
+        view.SearchQuantity = 4; // the cashier changed "2*mì" to "4*mì" in the dialog
+
+        presenter.OpenSearch("2*mì");
+
+        Assert.Equal("search:2*mì", view.Dialogs[^1]);
+        Assert.Equal(4, presenter.Cart.Lines.Single(l => l.Code == "MI02").Quantity);
     }
 
     [Fact]

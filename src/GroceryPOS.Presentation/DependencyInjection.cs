@@ -56,6 +56,7 @@ public static class DependencyInjection
         services.AddTransient<PosPresenter>();
         services.AddTransient<PriceCheckPresenter>();
         services.AddTransient<ParkedOrdersPresenter>();
+        services.AddTransient<ProductSearchPresenter>();
         return services;
     }
 }

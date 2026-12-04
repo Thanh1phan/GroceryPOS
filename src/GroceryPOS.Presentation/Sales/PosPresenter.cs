@@ -50,8 +50,8 @@ public interface IPosView : IView
     /// <summary>Discount prompt; Ok = false when the user backed out, Discount = null removes the discount.</summary>
     (bool Ok, DiscountInput? Discount) AskDiscount(string title, decimal baseAmount, DiscountInput? current);
 
-    /// <summary>F3 product search; the chosen product or null.</summary>
-    PosProductDto? SearchProduct(string term);
+    /// <summary>F3 product search for <paramref name="term"/> ("2*mì" keeps the quantity); the pick (re-read) or null.</summary>
+    ProductSearchPick? SearchProduct(string term);
 
     /// <summary>F12 price check; the product (and "3*mã" quantity) the cashier chose to sell, or null.</summary>
     PriceCheckPick? PriceCheck();
@@ -286,17 +286,19 @@ public sealed class PosPresenter : Presenter<IPosView>
 
     private void Search(string text, decimal quantity, string? restoreOnCancel = null)
     {
-        var product = View.SearchProduct(text);
+        // The dialog parses "2*mì" itself, so the cashier can still change the quantity there.
+        var term = quantity == 1 || text.Length == 0 ? text : $"{CustomerDisplayState.FormatQuantity(quantity)}*{text}";
+        var pick = View.SearchProduct(term);
         if (!ViewAlive)
         {
             return;
         }
 
-        if (product is not null && AddToCart(product, quantity))
+        if (pick is not null && AddToCart(pick.Product, pick.Quantity))
         {
             View.ClearScan();
         }
-        else if (product is null && restoreOnCancel is not null)
+        else if (pick is null && restoreOnCancel is not null)
         {
             View.RestoreScan(restoreOnCancel);
         }

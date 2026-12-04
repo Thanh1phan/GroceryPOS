@@ -33,14 +33,30 @@ internal sealed class FakePosLookupService : IPosLookupService
             : Result.Failure<PosProductDto>(Error.NotFound($"Không tìm thấy sản phẩm có mã \"{input}\"."));
     }
 
-    public Task<IReadOnlyList<PosProductDto>> SearchAsync(string term, int take = 20, CancellationToken cancellationToken = default)
+    /// <summary>Awaited inside <see cref="SearchAsync"/> for the given term (to overlap searches).</summary>
+    public Dictionary<string, Func<Task>> BeforeSearchReturns { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>When set, <see cref="SearchAsync"/> throws it (database unreachable).</summary>
+    public Exception? SearchThrows { get; set; }
+
+    public async Task<IReadOnlyList<PosProductDto>> SearchAsync(string term, int take = 20, CancellationToken cancellationToken = default)
     {
         Calls.Add($"search:{term}");
-        IReadOnlyList<PosProductDto> hits = Catalog
-            .Where(p => p.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
+        if (BeforeSearchReturns.TryGetValue(term, out var wait))
+        {
+            await wait();
+        }
+
+        if (SearchThrows is { } ex)
+        {
+            throw ex;
+        }
+
+        return Catalog
+            .Where(p => p.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+                        || p.Code.Equals(term, StringComparison.OrdinalIgnoreCase))
             .Take(take)
             .ToList();
-        return Task.FromResult(hits);
     }
 
     public Task<Result<Customer>> FindCustomerByPhoneAsync(string phone, CancellationToken cancellationToken = default)
