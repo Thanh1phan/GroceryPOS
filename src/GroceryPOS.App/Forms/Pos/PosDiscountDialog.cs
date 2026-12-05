@@ -1,130 +1,165 @@
-using GroceryPOS.Application.Formatting;
 using GroceryPOS.Application.Sales;
-using GroceryPOS.Domain.Sales;
 using GroceryPOS.UI.Controls.Buttons;
+using GroceryPOS.UI.Controls.Forms;
+using GroceryPOS.UI.Controls.Icons;
 using GroceryPOS.UI.Controls.Inputs;
 using GroceryPOS.UI.Controls.Theming;
 
 namespace GroceryPOS.App.Forms.Pos;
 
-/// <summary>Discount prompt (line or invoice): percent or VND amount, with a live preview on the base amount.</summary>
-internal sealed class PosDiscountDialog : Form
+/// <summary>
+/// Discount prompt (F6 line / F7 invoice): % or ₫ as a segmented choice, one-click chips (5% / 10% / 20%, "bớt lẻ")
+/// and a live "Giảm … → còn …" preview. The window lays itself out (<see cref="BaseEditDialog"/>), so nothing is
+/// cut off with large fonts. State and texts come from the tested <see cref="DiscountDraft"/>.
+/// </summary>
+internal sealed class PosDiscountDialog : BaseEditDialog
 {
-    private readonly decimal _baseAmount;
-    private readonly RadioButton _percent;
-    private readonly RadioButton _amount;
+    private const int ContentWidth = 380;
+
+    private readonly DiscountDraft _draft;
+    private readonly ModernSegmentedControl _mode;
     private readonly ModernNumericBox _value;
-    private readonly Label _preview;
+    private readonly FlowLayoutPanel _chips;
+    private readonly FormNote _preview;
+    private bool _syncing;
 
     public PosDiscountDialog(string title, decimal baseAmount, DiscountInput? current)
+        : base(title, contentWidth: ContentWidth)
     {
-        _baseAmount = baseAmount;
-        Text = title;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(380, 268);
+        _draft = new DiscountDraft(baseAmount, current);
+        ConfirmDiscard = false; // a prompt: Esc simply leaves the discount as it was
+        SaveText = "Áp dụng";
+        SaveButton.IconGlyph = Glyphs.Accept;
 
-        var baseLabel = new Label
+        AddNote(_draft.BaseText, NoteTone.Normal, FontRole.Body, FontStyle.Bold);
+        _mode = AddField("Cách giảm", new ModernSegmentedControl());
+        _mode.SetItems(DiscountDraft.ModeNames, _draft.ModeIndex);
+        _value = AddField("Mức giảm", new ModernNumericBox { Minimum = 0 });
+        _chips = AddField(null, new FlowLayoutPanel { WrapContents = true, Height = 36 }, fullWidth: true, track: false);
+        _preview = AddNote(null, NoteTone.Muted, minLines: 2);
+
+        var remove = AddFooterButton(new ModernButton
         {
-            Text = $"Áp dụng trên: {Vnd.Format(baseAmount)}",
-            AutoSize = true,
-            Location = new Point(24, 16),
-        };
-
-        _percent = new RadioButton { Text = "Theo %", AutoSize = true, Location = new Point(24, 48) };
-        _amount = new RadioButton { Text = "Theo số tiền (₫)", AutoSize = true, Location = new Point(140, 48) };
-        _value = new ModernNumericBox { Location = new Point(24, 80), Width = 332 };
-        _preview = new Label { AutoSize = false, Location = new Point(24, 136), Size = new Size(332, 40) };
-
-        var isAmount = current?.Kind == DiscountKind.Amount;
-        _amount.Checked = isAmount;
-        _percent.Checked = !isAmount;
-        ApplyMode();
-        _value.Value = current?.Value ?? 0;
-
-        _percent.CheckedChanged += (_, _) => { ApplyMode(); UpdatePreview(); };
-        _value.ValueChanged += (_, _) => UpdatePreview();
-
-        var ok = new ModernButton { Text = "Áp dụng", Variant = ButtonVariant.Primary, Location = new Point(24, 196), Size = new Size(104, 40) };
-        ok.Click += (_, _) =>
-        {
-            _value.Commit();
-            DialogResult = DialogResult.OK;
-        };
-        var remove = new ModernButton { Text = "Bỏ giảm giá", Variant = ButtonVariant.Secondary, Location = new Point(138, 196), Size = new Size(110, 40) };
+            Text = "Bỏ giảm giá",
+            Variant = ButtonVariant.Ghost,
+            AutoFitWidth = true,
+            Enabled = _draft.HadDiscount,
+        });
         remove.Click += (_, _) =>
         {
-            _value.Value = 0;
+            _draft.Clear();
+            Discount = null;
             DialogResult = DialogResult.OK;
-        };
-        var cancel = new ModernButton
-        {
-            Text = "Hủy",
-            Variant = ButtonVariant.Ghost,
-            Location = new Point(258, 196),
-            Size = new Size(98, 40),
-            DialogResult = DialogResult.Cancel,
+            Close();
         };
 
-        AcceptButton = ok;
-        CancelButton = cancel;
-        Controls.AddRange([baseLabel, _percent, _amount, _value, _preview, ok, remove, cancel]);
-        UpdatePreview();
-        Load += (_, _) =>
+        _mode.SelectedIndexChanged += (_, _) =>
         {
-            ThemeManager.Track(this);
+            if (_syncing)
+            {
+                return;
+            }
+
+            _value.Commit();
+            _draft.SetValue(_value.ValueOrZero);
+            _draft.SetModeIndex(Math.Max(0, _mode.SelectedIndex));
+            SyncValue();
             _value.Focus();
             _value.SelectAll();
         };
+        _value.ValueChanged += (_, _) =>
+        {
+            if (_syncing)
+            {
+                return;
+            }
+
+            _draft.SetValue(_value.ValueOrZero);
+            RenderPreview();
+        };
+
+        BuildChips();
+        SyncValue();
     }
 
     /// <summary>Chosen discount; null when removed or zero.</summary>
-    public DiscountInput? Discount
+    public DiscountInput? Discount { get; private set; }
+
+    protected override void OnShown(EventArgs e)
     {
-        get
+        base.OnShown(e);
+        _value.Focus();
+        _value.SelectAll();
+    }
+
+    protected override Task<string?> SaveAsync()
+    {
+        _value.Commit();
+        _draft.SetValue(_value.ValueOrZero);
+        Discount = _draft.Result;
+        return Task.FromResult<string?>(null);
+    }
+
+    private void BuildChips()
+    {
+        _chips.SuspendLayout();
+        foreach (var chip in _draft.Chips)
         {
-            var value = _value.ValueOrZero;
-            if (value <= 0)
+            var button = new ModernButton
             {
-                return null;
+                Text = chip.Text,
+                Variant = ButtonVariant.Secondary,
+                AutoSize = true,
+                Height = 30,
+                Margin = new Padding(0, 0, 6, 6),
+                TabStop = false,
+            };
+            button.Click += (_, _) =>
+            {
+                _draft.Apply(chip);
+                SyncValue();
+                _value.Focus();
+                _value.SelectAll();
+            };
+            _chips.Controls.Add(button);
+        }
+
+        _chips.ResumeLayout(true);
+        _chips.Visible = _chips.Controls.Count > 0;
+        // Wrap the chips at the dialog width; the dialog re-lays out when the panel's height changes.
+        _chips.Height = _chips.Controls.Count == 0
+            ? 0
+            : Math.Max(36, _chips.GetPreferredSize(new Size(ContentWidth, 0)).Height);
+    }
+
+    /// <summary>Copies the draft's mode and value into the inputs without echoing the change back.</summary>
+    private void SyncValue()
+    {
+        _syncing = true;
+        try
+        {
+            if (_mode.SelectedIndex != _draft.ModeIndex)
+            {
+                _mode.SelectedIndex = _draft.ModeIndex;
             }
 
-            return _percent.Checked ? DiscountInput.Percent(value) : DiscountInput.Amount(value);
+            _value.Maximum = Math.Max(0, _draft.Maximum);
+            _value.DecimalPlaces = _draft.DecimalPlaces;
+            _value.AllowThousandsShortcut = !_draft.IsPercent;
+            _value.SuffixText = _draft.Suffix;
+            _value.Value = _draft.Value;
         }
+        finally
+        {
+            _syncing = false;
+        }
+
+        RenderPreview();
     }
 
-    private void ApplyMode()
+    private void RenderPreview()
     {
-        if (_percent.Checked)
-        {
-            _value.DecimalPlaces = 2;
-            _value.Maximum = 100;
-            _value.AllowThousandsShortcut = false;
-            _value.SuffixText = "%";
-        }
-        else
-        {
-            _value.DecimalPlaces = 0;
-            _value.Maximum = Math.Max(0, _baseAmount);
-            _value.AllowThousandsShortcut = true;
-            _value.SuffixText = "₫";
-        }
-    }
-
-    private void UpdatePreview()
-    {
-        var discount = Discount;
-        if (discount is null)
-        {
-            _preview.Text = "Không giảm giá.";
-            return;
-        }
-
-        var amount = discount.Kind == DiscountKind.Percent
-            ? Math.Min(Vnd.Round(_baseAmount * discount.Value / 100m), _baseAmount)
-            : Math.Min(discount.Value, _baseAmount);
-        _preview.Text = $"Giảm {Vnd.Format(amount)} → còn {Vnd.Format(_baseAmount - amount)}";
+        var tone = _draft.IsLarge ? NoteTone.Warning : _draft.DiscountAmount > 0 ? NoteTone.Success : NoteTone.Muted;
+        _preview.Set(_draft.Preview, tone);
     }
 }

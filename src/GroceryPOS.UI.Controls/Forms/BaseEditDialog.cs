@@ -20,6 +20,7 @@ public abstract class BaseEditDialog : BaseForm
     private const int FooterGap = 20;
 
     private readonly List<(Label? Caption, Control Field, FieldSlot Slot)> _fields = new();
+    private readonly List<ModernButton> _footerButtons = new();
     private readonly FormErrorBanner _error;
     private readonly ModernButton _save;
     private readonly ModernButton _cancel;
@@ -129,6 +130,20 @@ public abstract class BaseEditDialog : BaseForm
     }
 
     /// <summary>
+    /// Adds an extra footer button, left-aligned (e.g. "Bỏ giảm giá"); Hủy / Lưu stay on the right. The button is
+    /// disabled while saving.
+    /// </summary>
+    protected ModernButton AddFooterButton(ModernButton button)
+    {
+        ArgumentNullException.ThrowIfNull(button);
+        _footerButtons.Add(button);
+        Controls.Add(button);
+        button.SizeChanged += (_, _) => PerformFieldLayout();
+        PerformFieldLayout();
+        return button;
+    }
+
+    /// <summary>
     /// Saves the dialog. Return null on success (the dialog closes with <see cref="DialogResult.OK"/>) or a
     /// Vietnamese error message to show in the banner (the dialog stays open). An empty string keeps the dialog
     /// open without a message (e.g. the user declined a "save anyway?" confirmation).
@@ -188,6 +203,13 @@ public abstract class BaseEditDialog : BaseForm
             var right = OuterPadding + _contentWidth;
             _save.Location = new Point(right - _save.Width, y);
             _cancel.Location = new Point(_save.Left - 8 - _cancel.Width, y);
+            var left = OuterPadding;
+            foreach (var extra in _footerButtons)
+            {
+                extra.Location = new Point(left, y);
+                left = extra.Right + 8;
+            }
+
             ClientSize = new Size(_contentWidth + (OuterPadding * 2), _save.Bottom + OuterPadding);
         }
         finally
@@ -259,6 +281,8 @@ public abstract class BaseEditDialog : BaseForm
         _saving = true;
         _save.Enabled = false;
         _cancel.Enabled = false;
+        var footerEnabled = _footerButtons.Select(b => b.Enabled).ToArray(); // restored after the save attempt
+        _footerButtons.ForEach(b => b.Enabled = false);
         ShowFormError(null);
         string? error;
         try
@@ -272,6 +296,10 @@ public abstract class BaseEditDialog : BaseForm
             {
                 _save.Enabled = CanSave;
                 _cancel.Enabled = true;
+                for (var i = 0; i < _footerButtons.Count; i++)
+                {
+                    _footerButtons[i].Enabled = footerEnabled[i];
+                }
             }
         }
 

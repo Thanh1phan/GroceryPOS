@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-05
+- **POS prompts lay themselves out** (layout pass 2): Số lượng (F4, also in Trả hàng), Giảm giá (F6/F7), Lưu tạm đơn (F10) and In lại hóa đơn (Ctrl+P) were plain forms with hard-coded positions – a long product name or large Windows text size cut text and buttons off. They now derive from `BaseEditDialog` (themed, sized to their content, Enter / Ctrl+S confirms, Esc cancels, errors shown on the field, e.g. "Số lượng phải lớn hơn 0." instead of a silent no-op). `BaseEditDialog.AddFooterButton` adds a left-aligned extra footer button.
+- **Giảm giá dialog reworked** on the new tested `Application.Sales.DiscountDraft`: % / ₫ as a segmented choice; switching keeps the same discount (10% of 52.000 ₫ becomes 5.200 ₫ – before, the typed 10 silently became 10 ₫); one-click chips 5% · 10% · 20% and **"Bớt lẻ: còn 52.000 ₫ / 50.000 ₫"** to round the amount due down; the preview shows the share of an amount discount and warns from 50%; "Bỏ giảm giá" is only enabled when there is a discount to remove. The preview uses the same rounding as the cart (`Discount.AmountOn`).
+- 16 new tests (Domain 149, Application 522, Infrastructure 63, UI.Controls 444, Presentation 535 – all passing).
+
 ## 2026-12-04
 - **Tìm sản phẩm (F3) moved to MVP** – the last code-behind dialog of the M2 migration: the dialog is now a passive view of `Presentation.Sales.ProductSearchPresenter` (resolved through DI from Bán hàng); result rows, the stock colours and a new status line ("Tìm thấy 3 sản phẩm · số lượng 2.", "Hiển thị 50 sản phẩm đầu tiên – gõ thêm để thu hẹp.") come from the presenter.
 - **Enter no longer picks the previous term's product**: typing a name and pressing Enter before the 250 ms search pause picked whatever row was still selected from the earlier term. Enter now searches the typed term first – one match is picked, several wait in the list with the cursor on them. A slow search can no longer replace the results of the term typed after it, and a search error is shown in red (Enter retries) instead of an unhandled exception.
