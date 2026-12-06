@@ -1,8 +1,8 @@
 using GroceryPOS.Presentation.Mvp;
 using GroceryPOS.Presentation.Sales;
-using GroceryPOS.UI.Controls.Buttons;
 using GroceryPOS.UI.Controls.Display;
-using GroceryPOS.UI.Controls.Feedback;
+using GroceryPOS.UI.Controls.Display.Core;
+using GroceryPOS.UI.Controls.Forms;
 using GroceryPOS.UI.Controls.Icons;
 using GroceryPOS.UI.Controls.Inputs;
 using GroceryPOS.UI.Controls.Theming;
@@ -12,69 +12,52 @@ namespace GroceryPOS.App.Forms.Pos;
 /// <summary>
 /// Kiểm tra giá (F12): scan or type a code to see price, unit, VAT and stock without touching the cart.
 /// Stays open for several scans; "Thêm vào giỏ" (Ctrl+Enter) closes it and hands the product to the counter.
-/// Passive MVP view of <see cref="PriceCheckPresenter"/>.
+/// Passive MVP view of <see cref="PriceCheckPresenter"/>. Laid out by <see cref="BaseEditDialog"/>: a long product
+/// name or note wraps and the window grows instead of cutting text off (two lines are kept free so it does not jump
+/// between scans).
 /// </summary>
-internal sealed class PriceCheckDialog : Form, IPriceCheckView
+internal sealed class PriceCheckDialog : BaseEditDialog, IPriceCheckView
 {
     private readonly PriceCheckPresenter _presenter;
     private readonly ModernTextBox _scan;
-    private readonly ToneLabel _name;
-    private readonly ToneLabel _codes;
-    private readonly ToneLabel _price;
-    private readonly ToneLabel _details;
-    private readonly ToneLabel _lineTotal;
+    private readonly FormNote _name;
+    private readonly FormNote _codes;
+    private readonly FormNote _price;
+    private readonly FormNote _details;
+    private readonly FormNote _lineTotal;
     private readonly ModernBadge _stock;
-    private readonly ToneLabel _note;
-    private readonly ModernButton _add;
+    private readonly FormNote _note;
 
     public PriceCheckDialog(PriceCheckPresenter presenter)
+        : base("Kiểm tra giá", contentWidth: 432)
     {
         _presenter = presenter;
-        Text = "Kiểm tra giá";
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(480, 432);
+        ConfirmDiscard = false;
+        SaveText = "Thêm vào giỏ (Ctrl+Enter)";
+        SaveButton.IconGlyph = Glyphs.Cart;
+        ShowSaveButton = presenter.AllowAdd;
+        CancelText = "Đóng (Esc)";
+        AcceptButton = null; // Enter looks up the scanned code
 
-        _scan = new ModernTextBox
+        _scan = AddField(null, new ModernTextBox
         {
-            Location = new Point(24, 20),
-            Width = 432,
             IconGlyph = Glyphs.Barcode,
             PlaceholderText = "Quét mã vạch hoặc nhập mã (3*mã để tính nhiều cái) rồi Enter",
             ReserveMessageSpace = false,
-        };
+        }, fullWidth: true, track: false);
         _scan.EnterPressed += async (_, _) => await _presenter.CheckAsync(_scan.Text);
 
-        _name = new ToneLabel { Location = new Point(24, 80), Size = new Size(432, 56), Font = ThemeFonts.Get(FontRole.Title, FontStyle.Bold) };
-        _codes = new ToneLabel { Location = new Point(24, 138), Size = new Size(432, 22), Tone = LabelTone.Muted };
-        _price = new ToneLabel { Location = new Point(24, 164), Size = new Size(432, 64), Font = ThemeFonts.Get(FontRole.Display, FontStyle.Bold), Tone = LabelTone.Primary, TextAlign = ContentAlignment.MiddleLeft };
-        _details = new ToneLabel { Location = new Point(24, 232), Size = new Size(432, 24), Tone = LabelTone.Muted };
-        _lineTotal = new ToneLabel { Location = new Point(24, 258), Size = new Size(432, 24), Font = ThemeFonts.Get(FontRole.Body, FontStyle.Bold) };
-        _stock = new ModernBadge { Location = new Point(24, 288), Visible = false };
-        _note = new ToneLabel { Location = new Point(24, 318), Size = new Size(432, 44) };
-
-        _add = new ModernButton
-        {
-            Text = "Thêm vào giỏ (Ctrl+Enter)",
-            Variant = ButtonVariant.Primary,
-            IconGlyph = Glyphs.Cart,
-            Location = new Point(24, 372),
-            Size = new Size(250, 40),
-            Enabled = false,
-            Visible = presenter.AllowAdd,
-        };
-        _add.Click += async (_, _) => await AddAsync();
-        var close = new ModernButton { Text = "Đóng (Esc)", Variant = ButtonVariant.Secondary, Location = new Point(306, 372), Size = new Size(150, 40), DialogResult = DialogResult.Cancel };
-
-        CancelButton = close;
-        Controls.AddRange([_scan, _name, _codes, _price, _details, _lineTotal, _stock, _note, _add, close]);
-        Load += (_, _) =>
-        {
-            ThemeManager.Track(this);
-            _scan.Focus();
-        };
+        _name = AddNote(null, NoteTone.Normal, FontRole.Title, FontStyle.Bold, minLines: 2);
+        _codes = AddNote(null, NoteTone.Muted);
+        _price = AddNote(null, NoteTone.Primary, FontRole.Display, FontStyle.Bold);
+        _details = AddNote(null, NoteTone.Muted);
+        _lineTotal = AddNote(null, NoteTone.Normal, FontRole.Body, FontStyle.Bold);
+        _stock = new ModernBadge { Visible = false };
+        _stock.Set("Tồn kho", BadgeKind.Neutral); // sizes the row; hidden until a product is shown
+        var stockRow = new Panel { Height = _stock.Height, TabStop = false };
+        stockRow.Controls.Add(_stock);
+        AddField(null, stockRow, fullWidth: true, track: false);
+        _note = AddNote(null, NoteTone.Normal, minLines: 2);
 
         _presenter.Attach(this);
         Render();
@@ -83,36 +66,44 @@ internal sealed class PriceCheckDialog : Form, IPriceCheckView
     /// <summary>Product and quantity to put in the cart when the dialog closes with OK.</summary>
     public PriceCheckPick? Selected => _presenter.Selected;
 
-    public bool IsAlive => !IsDisposed && !Disposing && IsHandleCreated;
+    protected override bool CanSave => _presenter.Card.CanAdd;
+
+    bool IView.IsAlive => IsAlive && IsHandleCreated;
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         if (keyData == (Keys.Control | Keys.Enter))
         {
-            _ = AddAsync();
+            if (ShowSaveButton)
+            {
+                SaveButton.PerformClick();
+            }
+
             return true;
         }
 
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    private async Task AddAsync()
+    protected override async Task<string?> SaveAsync()
     {
-        if (await _presenter.AddAsync() && IsAlive)
+        if (await _presenter.AddAsync())
         {
-            DialogResult = DialogResult.OK;
+            return null;
         }
-        else if (IsAlive)
+
+        if (IsAlive)
         {
             _scan.Focus();
         }
+
+        return string.Empty; // the presenter already explained why (note on the card or a message box)
     }
 
     public void Render()
     {
         var card = _presenter.Card;
-        _name.Text = card.Name;
-        _name.Tone = card.NameTone.ToLabelTone();
+        _name.Set(card.Name, card.NameTone.ToNoteTone());
         _codes.Text = card.Codes;
         _price.Text = card.Price;
         _details.Text = card.Details;
@@ -127,22 +118,25 @@ internal sealed class PriceCheckDialog : Form, IPriceCheckView
             _stock.Visible = false;
         }
 
-        _note.Text = card.Note ?? string.Empty;
-        _note.Tone = card.NoteTone.ToLabelTone();
-        _add.Enabled = card.CanAdd;
+        _note.Set(card.Note, card.NoteTone.ToNoteTone());
+        if (!IsSaving)
+        {
+            SaveButton.Enabled = card.CanAdd;
+        }
+
         UseWaitCursor = card.IsLooking;
     }
 
     public void SelectScan() => _scan.SelectAll();
 
-    public void ShowWarning(string message, string title) => ModernDialog.Warning(this, message, title);
+    void IView.ShowWarning(string message, string title) => ShowWarning(message, title);
 
-    public void ShowInfo(string message, string title) => ModernDialog.Info(this, message, title);
+    void IView.ShowInfo(string message, string title) => ShowInfo(message, title);
 
-    public bool Confirm(string message, string title, string confirmText, bool danger = false) =>
-        ModernDialog.Confirm(this, message, title, confirmText, "Hủy", danger: danger);
+    bool IView.Confirm(string message, string title, string confirmText, bool danger) =>
+        Confirm(message, title, confirmText, "Hủy", danger: danger);
 
-    public void ToastSuccess(string message, string? title = null) => Toaster.Success(this, message, title);
+    void IView.ToastSuccess(string message, string? title) => ToastSuccess(message, title);
 
-    public void ToastError(string message, string? title = null) => Toaster.Error(this, message, title);
+    void IView.ToastError(string message, string? title) => ToastError(message, title);
 }

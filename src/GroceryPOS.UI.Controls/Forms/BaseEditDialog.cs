@@ -28,6 +28,7 @@ public abstract class BaseEditDialog : BaseForm
     private readonly int _contentWidth;
     private bool _saving;
     private bool _layingOut;
+    private bool _showSave = true;
 
     protected BaseEditDialog(string title, int columns = 1, int contentWidth = 340)
     {
@@ -57,6 +58,9 @@ public abstract class BaseEditDialog : BaseForm
             Close();
         };
 
+        _save.SizeChanged += (_, _) => PerformFieldLayout(); // a longer caption ("Thêm vào giỏ (Ctrl+Enter)") widens it
+        _cancel.SizeChanged += (_, _) => PerformFieldLayout();
+
         AcceptButton = _save;
         Controls.AddRange([_error, _save, _cancel]);
     }
@@ -74,6 +78,36 @@ public abstract class BaseEditDialog : BaseForm
     {
         get => _save.Text;
         set => _save.Text = value;
+    }
+
+    /// <summary>
+    /// False for a read-only dialog (Thông tin phần mềm, Kiểm tra giá without the cart): the save button is hidden,
+    /// the cancel button moves to the right edge, and Ctrl+S does nothing.
+    /// </summary>
+    [Category("Behavior")]
+    [DefaultValue(true)]
+    public bool ShowSaveButton
+    {
+        get => _showSave;
+        set
+        {
+            _showSave = value;
+            _save.Visible = value;
+            if (!value && AcceptButton == _save)
+            {
+                AcceptButton = null;
+            }
+
+            PerformFieldLayout();
+        }
+    }
+
+    /// <summary>Text of the cancel button ("Hủy", "Đóng"…).</summary>
+    [Category("Appearance")]
+    public string CancelText
+    {
+        get => _cancel.Text;
+        set => _cancel.Text = value;
     }
 
     /// <summary>True while <see cref="SaveAsync"/> runs.</summary>
@@ -200,17 +234,25 @@ public abstract class BaseEditDialog : BaseForm
                 y = _error.Bottom + 12;
             }
 
-            var right = OuterPadding + _contentWidth;
-            _save.Location = new Point(right - _save.Width, y);
-            _cancel.Location = new Point(_save.Left - 8 - _cancel.Width, y);
-            var left = OuterPadding;
-            foreach (var extra in _footerButtons)
+            var footer = DialogFooterLayout.Arrange(
+                OuterPadding,
+                _contentWidth,
+                y,
+                _footerButtons.Select(b => b.Size).ToList(),
+                _cancel.Size,
+                _showSave ? _save.Size : null);
+            for (var i = 0; i < _footerButtons.Count; i++)
             {
-                extra.Location = new Point(left, y);
-                left = extra.Right + 8;
+                _footerButtons[i].Location = footer.Extras[i].Location;
             }
 
-            ClientSize = new Size(_contentWidth + (OuterPadding * 2), _save.Bottom + OuterPadding);
+            _cancel.Location = footer.Cancel.Location;
+            if (footer.Save is { } save)
+            {
+                _save.Location = save.Location;
+            }
+
+            ClientSize = new Size(_contentWidth + (OuterPadding * 2), footer.Bottom + OuterPadding);
         }
         finally
         {
@@ -262,7 +304,7 @@ public abstract class BaseEditDialog : BaseForm
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        if (keyData == (Keys.Control | Keys.S))
+        if (keyData == (Keys.Control | Keys.S) && _showSave)
         {
             _save.PerformClick();
             return true;
@@ -273,7 +315,7 @@ public abstract class BaseEditDialog : BaseForm
 
     private async Task SaveCoreAsync()
     {
-        if (_saving || !_save.Enabled)
+        if (_saving || !_showSave || !_save.Enabled)
         {
             return;
         }
