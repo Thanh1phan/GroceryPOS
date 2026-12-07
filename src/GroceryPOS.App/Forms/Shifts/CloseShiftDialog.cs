@@ -7,6 +7,7 @@ using GroceryPOS.UI.Controls.Buttons;
 using GroceryPOS.UI.Controls.Display;
 using GroceryPOS.UI.Controls.Display.Core;
 using GroceryPOS.UI.Controls.Forms;
+using GroceryPOS.UI.Controls.Forms.Core;
 using GroceryPOS.UI.Controls.Inputs;
 using GroceryPOS.UI.Controls.Theming;
 
@@ -17,28 +18,28 @@ namespace GroceryPOS.App.Forms.Shifts;
 /// cash left for the next shift and the hand-over amount. Passive MVP view of <see cref="CloseShiftPresenter"/>; the
 /// state lives in its <see cref="CashCountSheet"/>. "Kết ca" stays disabled while the sheet has a blocker. Enter moves
 /// down the count sheet (Ctrl+S closes the shift), and closing the window after counting asks first. On success
-/// <see cref="ClosedShift"/> holds the frozen report.
+/// <see cref="ClosedShift"/> holds the frozen report. Laid out from its content (<see cref="FormColumns"/>,
+/// <see cref="FormStack"/>, <see cref="FormCellRow"/>): a large Windows text size or a long blocker message makes the
+/// window taller instead of cutting the count sheet or the reconciliation card off.
 /// </summary>
 internal sealed class CloseShiftDialog : BaseEditDialog, ICloseShiftView
 {
     private const int BodyWidth = 752;
-    private const int SheetWidth = 380;
-    private const int SummaryX = 408;
-    private const int SummaryWidth = BodyWidth - SummaryX;
 
     private readonly CloseShiftPresenter _presenter;
     private readonly CashCountSheet _sheet;
     private readonly FormNote _header;
-    private readonly Label _expected;
+    private readonly FormInfoRow _expected;
     private readonly Dictionary<decimal, ModernNumericBox> _countBoxes = new();
-    private readonly Dictionary<decimal, Label> _amountLabels = new();
+    private readonly Dictionary<decimal, FormNote> _amountLabels = new();
     private readonly ModernSegmentedControl _mode;
-    private readonly Panel _denominationPanel;
+    private readonly FormStack _sheetColumn;
+    private readonly FormStack _denominationPanel;
     private readonly ModernCurrencyBox _typedTotal;
-    private readonly Label _counted;
-    private readonly Label _noteCount;
+    private readonly FormInfoRow _counted;
+    private readonly FormInfoRow _noteCount;
     private readonly ModernBadge _variance;
-    private readonly Label _varianceAmount;
+    private readonly FormInfoRow _varianceAmount;
     private readonly ModernCurrencyBox _left;
     private readonly FormNote _handedOver;
     private readonly ModernTextBox _note;
@@ -54,41 +55,36 @@ internal sealed class CloseShiftDialog : BaseEditDialog, ICloseShiftView
         AcceptButton = null; // Enter walks down the count sheet instead of closing the shift
 
         _header = AddNote(presenter.HeaderLine, NoteTone.Muted);
-        var body = AddField(null, new Panel { Height = 440 }, fullWidth: true, track: false);
+        var body = AddField(null, new FormColumns { LeftPercent = 50, Gap = 28 }, fullWidth: true, track: false);
 
         // ---- Count sheet (left) -------------------------------------------------------------------
-        _mode = new ModernSegmentedControl { Location = new Point(0, 0), Width = SheetWidth };
+        _sheetColumn = body.LeftColumn;
+        _mode = _sheetColumn.Add(new ModernSegmentedControl());
         _mode.SetItems(["Đếm theo mệnh giá", "Nhập tổng tiền"]);
         _mode.SelectedIndexChanged += (_, _) =>
             _sheet.SetMode(_mode.SelectedIndex == 0 ? CashCountMode.ByDenomination : CashCountMode.TypedTotal);
 
-        _denominationPanel = new Panel { Location = new Point(0, 48), Size = new Size(SheetWidth, 392) };
-        var y = 0;
-        _denominationPanel.Controls.Add(new Label { Text = "Mệnh giá", Location = new Point(0, y), Size = new Size(110, 20) });
-        _denominationPanel.Controls.Add(new Label { Text = "Số tờ", Location = new Point(120, y), Size = new Size(110, 20) });
-        _denominationPanel.Controls.Add(new Label { Text = "Thành tiền", Location = new Point(240, y), Size = new Size(130, 20), TextAlign = ContentAlignment.TopRight });
-        y += 24;
+        _denominationPanel = _sheetColumn.Add(new FormStack { Gap = 4 }, gapBefore: 12);
+        var header = _denominationPanel.Add(new FormCellRow());
+        header.Add(new FormNote { Text = "Mệnh giá", Tone = NoteTone.Muted }, 3);
+        header.Add(new FormNote { Text = "Số tờ", Tone = NoteTone.Muted }, 3);
+        header.Add(new FormNote { Text = "Thành tiền", Tone = NoteTone.Muted, TextAlign = ContentAlignment.TopRight }, 4);
         foreach (var denomination in _sheet.Denominations)
         {
-            var caption = new Label
-            {
-                Text = Vnd.Format(denomination),
-                Location = new Point(0, y + 8),
-                Size = new Size(110, 22),
-                Font = new Font(Font, FontStyle.Bold),
-            };
-            var box = new ModernNumericBox
-            {
-                Location = new Point(120, y),
-                Width = 110,
-                DecimalPlaces = 0,
-                Minimum = 0,
-                Maximum = 100_000,
-                AllowThousandsShortcut = false,
-                ReserveMessageSpace = false,
-                SuffixText = "tờ",
-            };
-            var amount = new Label { Location = new Point(240, y + 8), Size = new Size(130, 22), TextAlign = ContentAlignment.TopRight };
+            var row = _denominationPanel.Add(new FormCellRow());
+            row.Add(new FormNote { Text = Vnd.Format(denomination), TextStyle = FontStyle.Bold }, 3);
+            var box = row.Add(
+                new ModernNumericBox
+                {
+                    DecimalPlaces = 0,
+                    Minimum = 0,
+                    Maximum = 100_000,
+                    AllowThousandsShortcut = false,
+                    ReserveMessageSpace = false,
+                    SuffixText = "tờ",
+                },
+                3);
+            var amount = row.Add(new FormNote { TextAlign = ContentAlignment.TopRight }, 4);
             var current = denomination;
             box.ValueChanged += (_, _) =>
             {
@@ -100,11 +96,9 @@ internal sealed class CloseShiftDialog : BaseEditDialog, ICloseShiftView
             box.KeyDown += (_, e) => MoveFocusOnEnter(e, current);
             _countBoxes[denomination] = box;
             _amountLabels[denomination] = amount;
-            _denominationPanel.Controls.AddRange([caption, box, amount]);
-            y += 40;
         }
 
-        _typedTotal = new ModernCurrencyBox { Location = new Point(0, 56), Width = SheetWidth, Visible = false, PlaceholderText = "Tổng tiền mặt thực đếm" };
+        _typedTotal = _sheetColumn.Add(new ModernCurrencyBox { PlaceholderText = "Tổng tiền mặt thực đếm" }, gapBefore: 12);
         _typedTotal.ValueChanged += (_, _) =>
         {
             if (!_syncing)
@@ -114,38 +108,32 @@ internal sealed class CloseShiftDialog : BaseEditDialog, ICloseShiftView
         };
 
         // ---- Summary (right) ----------------------------------------------------------------------
-        const int rx = SummaryX;
-        const int rw = SummaryWidth;
-        var card = new ModernCard { Title = "Đối chiếu tiền mặt", Location = new Point(rx, 0), Size = new Size(rw, 220) };
-        var rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5 };
-        rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
-        rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
-        Label Value(bool bold = false) => new()
+        var summary = body.RightColumn;
+        var card = summary.Add(new ModernCard { Title = "Đối chiếu tiền mặt" });
+        var rows = new FormStack { Gap = 6 };
+        card.Controls.Add(rows);
+        FormInfoRow Row(string caption, bool bold = true)
         {
-            Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleRight,
-            Font = bold ? new Font(Font, FontStyle.Bold) : Font,
-        };
-        void Row(string caption, Control value)
-        {
-            rows.Controls.Add(new Label { Text = caption, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft });
-            rows.Controls.Add(value);
+            var row = rows.Add(new FormInfoRow
+            {
+                Caption = caption,
+                MaxCaptionPercent = 60,
+                ValueAlignment = HorizontalAlignment.Right,
+                ValueTextStyle = bold ? FontStyle.Bold : FontStyle.Regular,
+            });
+            return row;
         }
 
-        _expected = Value(bold: true);
-        _counted = Value(bold: true);
-        _noteCount = Value();
-        _variance = new ModernBadge { Anchor = AnchorStyles.Right };
-        _varianceAmount = Value(bold: true);
-        Row("Tiền mặt theo hệ thống", _expected);
-        Row("Tiền mặt thực đếm", _counted);
-        Row("Số tờ đã đếm", _noteCount);
-        Row("Chênh lệch", _varianceAmount);
-        Row(string.Empty, _variance);
-        card.Controls.Add(rows);
+        _expected = Row("Tiền mặt theo hệ thống");
+        _counted = Row("Tiền mặt thực đếm");
+        _noteCount = Row("Số tờ đã đếm", bold: false);
+        _varianceAmount = Row("Chênh lệch");
+        _variance = rows.Add(new ModernBadge(), stretch: false, alignment: StackAlignment.Right);
+        FitCardToContent(card, rows);
 
-        var leftCaption = new Label { Text = "Để lại két cho ca sau", AutoSize = true, Location = new Point(rx, 232) };
-        _left = new ModernCurrencyBox { Location = new Point(rx, 254), Width = 220, ReserveMessageSpace = false };
+        summary.Add(new FormNote { Text = "Để lại két cho ca sau" }, gapBefore: 16);
+        var leaveRow = summary.Add(new FormCellRow(), gapBefore: 4);
+        _left = leaveRow.Add(new ModernCurrencyBox { ReserveMessageSpace = false }, 1);
         _left.ValueChanged += (_, _) =>
         {
             if (!_syncing)
@@ -153,14 +141,14 @@ internal sealed class CloseShiftDialog : BaseEditDialog, ICloseShiftView
                 _sheet.SetCashLeftInDrawer(_left.ValueOrZero);
             }
         };
-        var leaveAll = new ModernButton { Text = "Để lại tất cả", Variant = ButtonVariant.Secondary, Location = new Point(rx + 228, 254), Size = new Size(116, 36), TabStop = false };
+        var leaveAll = leaveRow.Add(new ModernButton { Text = "Để lại tất cả", Variant = ButtonVariant.Secondary, Width = 116, TabStop = false }, 0);
         leaveAll.Click += (_, _) => _sheet.LeaveAll();
 
-        var handCaption = new Label { Text = "Bàn giao (thực đếm − để lại két)", AutoSize = true, Location = new Point(rx, 302) };
-        _handedOver = new FormNote { Location = new Point(rx, 324), Width = rw, FontRole = FontRole.Title, TextStyle = FontStyle.Bold };
+        summary.Add(new FormNote { Text = "Bàn giao (thực đếm − để lại két)" }, gapBefore: 12);
+        _handedOver = summary.Add(new FormNote { FontRole = FontRole.Title, TextStyle = FontStyle.Bold }, gapBefore: 2);
 
-        var noteCaption = new Label { Text = "Ghi chú", AutoSize = true, Location = new Point(rx, 360) };
-        _note = new ModernTextBox { Location = new Point(rx, 382), Width = rw, MaxLength = 500, ReserveMessageSpace = false, PlaceholderText = "Bắt buộc khi chênh lệch lớn" };
+        summary.Add(new FormNote { Text = "Ghi chú" }, gapBefore: 12);
+        _note = summary.Add(new ModernTextBox { MaxLength = 500, ReserveMessageSpace = false, PlaceholderText = "Bắt buộc khi chênh lệch lớn" }, gapBefore: 4);
         _note.InnerTextBox.TextChanged += (_, _) => _sheet.SetNote(_note.Text);
         _note.KeyDown += (_, e) =>
         {
@@ -171,12 +159,7 @@ internal sealed class CloseShiftDialog : BaseEditDialog, ICloseShiftView
             }
         };
 
-        _blocker = new FormNote { Location = new Point(rx, 418), Width = rw, Tone = NoteTone.Warning, MinLines = 0 };
-
-        body.Controls.AddRange([
-            _mode, _denominationPanel, _typedTotal, card,
-            leftCaption, _left, leaveAll, handCaption, _handedOver, noteCaption, _note, _blocker,
-        ]);
+        _blocker = summary.Add(new FormNote { Tone = NoteTone.Warning, MinLines = 0 });
 
         // Unsaved work = anything counted or typed since the dialog opened.
         Changes.Track("count", () => string.Create(CultureInfo.InvariantCulture, $"{_sheet.Mode}|{_sheet.Counted}|{_sheet.CashLeftInDrawer}|{_note.Text.Trim()}"));
@@ -198,6 +181,25 @@ internal sealed class CloseShiftDialog : BaseEditDialog, ICloseShiftView
         var first = _countBoxes[_sheet.Denominations[0]];
         first.Focus();
         first.SelectAll();
+    }
+
+    /// <summary>Keeps the card as tall as its rows (header and padding included) and the rows as wide as the card.</summary>
+    private static void FitCardToContent(ModernCard card, FormStack content)
+    {
+        void Fit()
+        {
+            var inner = card.DisplayRectangle;
+            content.SetBounds(inner.X, inner.Y, inner.Width, content.Height);
+            var height = card.Height - inner.Height + content.Height;
+            if (card.Height != height)
+            {
+                card.Height = height;
+            }
+        }
+
+        card.SizeChanged += (_, _) => Fit();
+        content.SizeChanged += (_, _) => Fit();
+        Fit();
     }
 
     private void MoveFocusOnEnter(KeyEventArgs e, decimal denomination)
@@ -227,8 +229,8 @@ internal sealed class CloseShiftDialog : BaseEditDialog, ICloseShiftView
         try
         {
             var byDenomination = _sheet.Mode == CashCountMode.ByDenomination;
-            _denominationPanel.Visible = byDenomination;
-            _typedTotal.Visible = !byDenomination;
+            _sheetColumn.SetItemVisible(_denominationPanel, byDenomination);
+            _sheetColumn.SetItemVisible(_typedTotal, !byDenomination);
             if (!byDenomination && _typedTotal.ValueOrZero != _sheet.Counted)
             {
                 _typedTotal.Value = _sheet.Counted;
@@ -251,10 +253,10 @@ internal sealed class CloseShiftDialog : BaseEditDialog, ICloseShiftView
         }
 
         _header.Text = _presenter.HeaderLine;
-        _expected.Text = Vnd.Format(_sheet.Expected);
-        _counted.Text = Vnd.Format(_sheet.Counted);
-        _noteCount.Text = _presenter.NoteCountText;
-        _varianceAmount.Text = _presenter.VarianceAmountText;
+        _expected.Value = Vnd.Format(_sheet.Expected);
+        _counted.Value = Vnd.Format(_sheet.Counted);
+        _noteCount.Value = _presenter.NoteCountText;
+        _varianceAmount.Value = _presenter.VarianceAmountText;
         _variance.Set(_sheet.VarianceLabel, _presenter.VarianceTone.ToBadgeKind());
         _handedOver.Text = Vnd.Format(_sheet.CashHandedOver);
         _blocker.Text = _sheet.Blocker ?? string.Empty;

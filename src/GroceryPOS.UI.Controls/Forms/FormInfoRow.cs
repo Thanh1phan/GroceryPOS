@@ -7,23 +7,26 @@ namespace GroceryPOS.UI.Controls.Forms;
 
 /// <summary>
 /// Read-only "caption: value" line for information dialogs (Thông tin phần mềm, summaries): a muted caption on the
-/// left and the value wrapped on the right. Its height follows the wrapped value, so a long folder path takes two
-/// lines instead of being cut off, and a <see cref="BaseEditDialog"/> re-lays out when it grows.
+/// left and the value wrapped on the right. Its height follows the wrapped caption or value, so a long folder path (or a
+/// caption at a large Windows text size) takes two lines instead of being cut off, and a <see cref="BaseEditDialog"/> or
+/// <see cref="FormStack"/> re-lays out when it grows. Money figures use <see cref="ValueAlignment"/> right.
 /// </summary>
 public class FormInfoRow : Panel, IThemeable
 {
     private const int Gap = 8;
 
-    private readonly Label _caption;
+    private readonly FormNote _caption;
     private readonly FormNote _value;
     private int _captionWidth = 170;
+    private int _maxCaptionPercent = 40;
     private bool _arranging;
 
     public FormInfoRow()
     {
         TabStop = false;
-        _caption = new Label { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, Font = ThemeFonts.Get(FontRole.Body) };
+        _caption = new FormNote { Tone = NoteTone.Muted };
         _value = new FormNote();
+        _caption.SizeChanged += (_, _) => Arrange();
         _value.SizeChanged += (_, _) => Arrange();
         Controls.AddRange([_caption, _value]);
         ApplyTheme(ThemeManager.Current);
@@ -56,7 +59,48 @@ public class FormInfoRow : Panel, IThemeable
         set => _value.Tone = value;
     }
 
-    /// <summary>Caption column width at 96 DPI; never more than 40% of the row.</summary>
+    /// <summary>Bold or regular value ("Tiền mặt thực đếm" in bold).</summary>
+    [Category("Appearance")]
+    [DefaultValue(FontStyle.Regular)]
+    public FontStyle ValueTextStyle
+    {
+        get => _value.TextStyle;
+        set => _value.TextStyle = value;
+    }
+
+    /// <summary>Left (default) or right alignment of the value; right lines up amounts of several rows.</summary>
+    [Category("Appearance")]
+    [DefaultValue(HorizontalAlignment.Left)]
+    public HorizontalAlignment ValueAlignment
+    {
+        get => _value.TextAlign switch
+        {
+            ContentAlignment.TopRight => HorizontalAlignment.Right,
+            ContentAlignment.TopCenter => HorizontalAlignment.Center,
+            _ => HorizontalAlignment.Left,
+        };
+        set => _value.TextAlign = value switch
+        {
+            HorizontalAlignment.Right => ContentAlignment.TopRight,
+            HorizontalAlignment.Center => ContentAlignment.TopCenter,
+            _ => ContentAlignment.TopLeft,
+        };
+    }
+
+    /// <summary>Largest share of the row the caption may take (default 40%); a narrow card raises it so captions fit.</summary>
+    [Category("Layout")]
+    [DefaultValue(40)]
+    public int MaxCaptionPercent
+    {
+        get => _maxCaptionPercent;
+        set
+        {
+            _maxCaptionPercent = Math.Clamp(value, 10, 90);
+            Arrange();
+        }
+    }
+
+    /// <summary>Caption column width at 96 DPI; never more than <see cref="MaxCaptionPercent"/> of the row.</summary>
     [Category("Layout")]
     [DefaultValue(170)]
     public int CaptionWidth
@@ -71,8 +115,7 @@ public class FormInfoRow : Panel, IThemeable
 
     public void ApplyTheme(Theme theme)
     {
-        _caption.ForeColor = theme.Colors.TextSecondary;
-        _caption.Font = ThemeFonts.Get(FontRole.Body);
+        _caption.ApplyTheme(theme);
         _value.ApplyTheme(theme);
         Arrange();
     }
@@ -93,10 +136,10 @@ public class FormInfoRow : Panel, IThemeable
         _arranging = true;
         try
         {
-            var captionWidth = Math.Min(this.ScaleDpi(_captionWidth), Width * 2 / 5);
+            var captionWidth = Math.Min(this.ScaleDpi(_captionWidth), Width * _maxCaptionPercent / 100);
             var valueLeft = captionWidth + this.ScaleDpi(Gap);
             _value.Bounds = new Rectangle(valueLeft, 0, Math.Max(20, Width - valueLeft), _value.Height); // height follows the text
-            _caption.Bounds = new Rectangle(0, 0, captionWidth, _caption.Font.Height + 2);
+            _caption.Bounds = new Rectangle(0, 0, captionWidth, _caption.Height); // height follows the wrapped caption
             var height = Math.Max(_caption.Height, _value.Height);
             if (Height != height)
             {

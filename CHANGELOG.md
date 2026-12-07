@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-07
+- **Kết ca lays itself out** (layout pass 2): the count sheet and the "Đối chiếu tiền mặt" card had hard-coded positions in a fixed 440 px area, so a large Windows text size cut off the last denominations, the card rows and a long blocker message under "Ghi chú". The dialog is now built from content-sized pieces: rows "Mệnh giá | Số tờ | Thành tiền" grow with their text, the card is as tall as its rows, "Để lại tất cả" sits beside the amount at its full caption width, and the window grows with whichever column needs more room. Behaviour (Enter walks down the sheet, Ctrl+S closes the shift, blockers) is unchanged.
+- **New layout building blocks** in `UI.Controls.Forms`: `FormStack` (vertical stack whose height follows its items; `SetItemVisible` hides an item without leaving a gap), `FormColumns` (two stacks side by side, height of the taller) and `FormCellRow` (weighted or fixed-width cells, vertically centred), all on the tested pure `StackLayout` (arrange, distribute, split columns).
+- `FormInfoRow`: the caption wraps instead of ending in "…", and new `ValueAlignment`, `ValueTextStyle` and `MaxCaptionPercent` line up right-aligned, bold amounts in a narrow card.
+- 13 new tests (Domain 149, Application 522, Infrastructure 63, UI.Controls 465, Presentation 535 – all passing).
+
 ## 2026-12-06
 - **Kiểm tra giá (F12) lays itself out** (layout pass 2): the dialog had hard-coded positions, so a long product name, a two-line note ("Giá vừa đổi từ … thành …") or a large Windows text size cut text off. It now derives from `BaseEditDialog`: name, price, details and note wrap and the window grows (two lines kept free so it does not jump between scans); "Thêm vào giỏ (Ctrl+Enter)" / "Đóng (Esc)" are the dialog footer, and the add button stays disabled after a refused add while the card says why.
 - **Thông tin phần mềm** moved to `BaseEditDialog` too: folder paths are shown with the new `FormInfoRow` (muted caption, value wrapped on the right) instead of one-line text boxes that hid the end of a long path; "Đóng" is the default button.
