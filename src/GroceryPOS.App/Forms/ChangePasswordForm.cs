@@ -1,119 +1,140 @@
-using GroceryPOS.Application.Authentication;
-using GroceryPOS.UI.Controls.Buttons;
+using GroceryPOS.Presentation.Authentication;
+using GroceryPOS.Presentation.Mvp;
+using GroceryPOS.UI.Controls.Forms;
 using GroceryPOS.UI.Controls.Inputs;
 using GroceryPOS.UI.Controls.Theming;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace GroceryPOS.App.Forms;
 
-/// <summary>Change-password dialog; shown when the current account must change its password, or from the user menu.</summary>
-public sealed class ChangePasswordForm : Form
+/// <summary>
+/// Đổi mật khẩu – passive MVP view of <see cref="ChangePasswordPresenter"/>, shown from the user menu or, mandatory,
+/// right after signing in with a temporary password. Laid out by <see cref="BaseEditDialog"/>: the requirements are a
+/// live checklist under the boxes (✓ as they are met), each box can reveal what was typed and warns about Caps Lock.
+/// The mandatory dialog cannot be dismissed: its leave button, Esc and the title-bar close all sign out instead.
+/// </summary>
+public sealed class ChangePasswordForm : BaseEditDialog, IChangePasswordView
 {
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly ModernTextBox _current;
-    private readonly ModernTextBox _new;
-    private readonly ModernTextBox _confirm;
-    private readonly ModernButton _save;
-    private readonly Label _error;
+    private readonly ChangePasswordPresenter _presenter;
+    private readonly ModernPasswordBox _current;
+    private readonly ModernPasswordBox _new;
+    private readonly ModernPasswordBox _confirm;
+    private readonly List<FormNote> _rules = new();
+    private bool _signingOut;
+    private bool _signedOut;
 
-    public ChangePasswordForm(IServiceScopeFactory scopeFactory, bool mandatory)
+    public ChangePasswordForm(ChangePasswordPresenter presenter)
+        : base("Đổi mật khẩu", contentWidth: 360)
     {
-        _scopeFactory = scopeFactory;
-
-        Text = "Đổi mật khẩu";
-        ClientSize = new Size(380, 400);
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        ControlBox = !mandatory;
-        StartPosition = FormStartPosition.CenterScreen;
-
-        var hint = new Label
+        _presenter = presenter;
+        ConfirmDiscard = false; // typed passwords are not worth a "discard changes?" question
+        SaveText = "Lưu mật khẩu";
+        CancelText = presenter.LeaveText;
+        if (presenter.Mandatory)
         {
-            Text = mandatory
-                ? "Bạn cần đổi mật khẩu trước khi tiếp tục."
-                : "Nhập mật khẩu hiện tại và mật khẩu mới.",
-            Font = ThemeFonts.Get(FontRole.Caption),
-            AutoSize = true,
-            MaximumSize = new Size(316, 0),
-            Location = new Point(32, 24),
-        };
+            StartPosition = FormStartPosition.CenterScreen;
+            ShowInTaskbar = true; // shown before the main window exists
+            Icon = Hosting.AppInfo.Icon ?? Icon;
+        }
 
-        _current = new ModernTextBox { PlaceholderText = "Mật khẩu hiện tại", UseSystemPasswordChar = true, Location = new Point(32, 64), Width = 316 };
-        _new = new ModernTextBox { PlaceholderText = "Mật khẩu mới", UseSystemPasswordChar = true, Location = new Point(32, 126), Width = 316 };
-        _confirm = new ModernTextBox { PlaceholderText = "Xác nhận mật khẩu mới", UseSystemPasswordChar = true, Location = new Point(32, 188), Width = 316 };
-
-        _error = new Label
+        AddNote(presenter.IntroText, presenter.Mandatory ? NoteTone.Warning : NoteTone.Muted);
+        if (presenter.AccountText.Length > 0)
         {
-            ForeColor = Color.Firebrick,
-            Location = new Point(32, 244),
-            Size = new Size(316, 40),
-            Visible = false,
-        };
+            AddNote(presenter.AccountText, NoteTone.Normal, FontRole.Body, FontStyle.Bold);
+        }
 
-        _save = new ModernButton
+        _current = AddField("Mật khẩu hiện tại", new ModernPasswordBox(), track: false);
+        _new = AddField("Mật khẩu mới", new ModernPasswordBox(), track: false);
+        _confirm = AddField("Nhập lại mật khẩu mới", new ModernPasswordBox(), track: false);
+        foreach (var _ in presenter.Rules)
         {
-            Text = "Lưu mật khẩu",
-            Variant = ButtonVariant.Primary,
-            Location = new Point(32, 292),
-            Size = new Size(316, 40),
-        };
-        _save.Click += async (_, _) => await SaveAsync();
+            _rules.Add(AddNote(null, NoteTone.Muted, FontRole.Caption));
+        }
 
-        Controls.AddRange([hint, _current, _new, _confirm, _error, _save]);
+        _current.TextChanged += (_, _) => _presenter.Refresh();
+        _new.TextChanged += (_, _) => _presenter.Refresh();
+        _confirm.TextChanged += (_, _) => _presenter.Refresh();
+        _current.EnterPressed += (_, _) => _new.Focus();
+        _new.EnterPressed += (_, _) => _confirm.Focus();
+        AcceptButton = null; // Enter walks the boxes; in the last one it saves
+        _confirm.EnterPressed += (_, _) => SaveButton.PerformClick();
 
-        Load += (_, _) => ThemeManager.Track(this);
-        FormClosing += (_, e) =>
-        {
-            if (mandatory && DialogResult != DialogResult.OK)
-            {
-                e.Cancel = true;
-            }
-        };
+        _presenter.Attach(this);
+        RenderRules();
     }
 
-    private async Task SaveAsync()
+    string IChangePasswordView.CurrentPassword => _current.Text;
+
+    string IChangePasswordView.NewPassword => _new.Text;
+
+    string IChangePasswordView.ConfirmPassword => _confirm.Text;
+
+    bool IView.IsAlive => IsAlive;
+
+    protected override Task<string?> SaveAsync() => _presenter.SaveAsync();
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        _error.Visible = false;
-        if (_new.Text != _confirm.Text)
+        if (_presenter.Mandatory && DialogResult != DialogResult.OK && !_signedOut && !IsSaving && e.CloseReason == CloseReason.UserClosing)
         {
-            _error.Text = "Mật khẩu mới và xác nhận không khớp.";
-            _error.Visible = true;
+            // Leaving without a new password ends the session (the sign-in window comes back).
+            e.Cancel = true;
+            if (!_signingOut)
+            {
+                _signingOut = true;
+                _ = SignOutAndCloseAsync();
+            }
+
             return;
         }
 
-        _save.Enabled = false;
-        try
-        {
-            using var scope = _scopeFactory.CreateScope();
-            var auth = scope.ServiceProvider.GetRequiredService<IAuthService>();
-            var result = await auth.ChangePasswordAsync(_current.Text, _new.Text);
-            if (result.IsSuccess)
-            {
-                DialogResult = DialogResult.OK;
-                Close();
-                return;
-            }
-
-            _error.Text = result.Error.Message;
-            _error.Visible = true;
-        }
-        finally
-        {
-            _save.Enabled = true;
-        }
+        base.OnFormClosing(e);
     }
 
-    private void InitializeComponent()
+    public void RenderRules()
     {
-        SuspendLayout();
-        // 
-        // ChangePasswordForm
-        // 
-        ClientSize = new Size(284, 261);
-        Name = "ChangePasswordForm";
-        Text = "admin";
-        ResumeLayout(false);
-
+        var rules = _presenter.Rules;
+        for (var i = 0; i < _rules.Count && i < rules.Count; i++)
+        {
+            _rules[i].Set($"{rules[i].Mark}  {rules[i].Text}", rules[i].Tone.ToNoteTone());
+        }
     }
+
+    void IChangePasswordView.ClearField(PasswordField field) => Box(field).Reset();
+
+    void IChangePasswordView.FocusField(PasswordField field)
+    {
+        var box = Box(field);
+        box.Focus();
+        box.SelectAll();
+    }
+
+    void IView.ShowWarning(string message, string title) => ShowWarning(message, title);
+
+    void IView.ShowInfo(string message, string title) => ShowInfo(message, title);
+
+    bool IView.Confirm(string message, string title, string confirmText, bool danger) =>
+        Confirm(message, title, confirmText, danger: danger);
+
+    void IView.ToastSuccess(string message, string? title) => ToastSuccess(message, title);
+
+    void IView.ToastError(string message, string? title) => ToastError(message, title);
+
+    private async Task SignOutAndCloseAsync()
+    {
+        UseWaitCursor = true;
+        await _presenter.SignOutAsync();
+        _signedOut = true;
+        if (IsAlive)
+        {
+            DialogResult = DialogResult.Cancel;
+            Close();
+        }
+    }
+
+    private ModernPasswordBox Box(PasswordField field) => field switch
+    {
+        PasswordField.Current => _current,
+        PasswordField.New => _new,
+        _ => _confirm,
+    };
 }

@@ -1,4 +1,5 @@
 using GroceryPOS.Presentation.Auditing;
+using GroceryPOS.Presentation.Authentication;
 using GroceryPOS.Presentation.Backup;
 using GroceryPOS.Presentation.Catalog;
 using GroceryPOS.Presentation.Dashboard;
@@ -34,6 +35,8 @@ public static class DependencyInjection
         services.AddTransient<UserListPresenter>();
         services.AddTransient<UserEditPresenter>();
         services.AddTransient<ResetPasswordPresenter>();
+        services.AddTransient<LoginPresenter>();
+        services.AddTransient<ChangePasswordPresenter>();
         services.AddTransient<RolePermissionPresenter>();
         services.AddTransient<RoleEditPresenter>();
         services.AddTransient<InventoryPresenter>();

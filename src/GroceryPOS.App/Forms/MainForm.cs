@@ -9,6 +9,8 @@ using GroceryPOS.App.Forms.Screens;
 using GroceryPOS.App.Forms.Settings;
 using GroceryPOS.App.Forms.Shifts;
 using GroceryPOS.Domain.Identity;
+using GroceryPOS.Presentation.Authentication;
+using GroceryPOS.UI.Controls.Feedback;
 using GroceryPOS.UI.Controls.Forms;
 using GroceryPOS.UI.Controls.Icons;
 using GroceryPOS.UI.Controls.Navigation;
@@ -129,8 +131,11 @@ public sealed class MainForm : Form
 
     private void ChangePassword()
     {
-        using var dialog = new ChangePasswordForm(_scopeFactory, mandatory: false);
-        dialog.ShowDialog(this);
+        using var dialog = new ChangePasswordForm(_services.GetRequiredService<ChangePasswordPresenter>().For(mandatory: false));
+        if (dialog.ShowDialog(this) == DialogResult.OK)
+        {
+            Toaster.Success(this, "Đã đổi mật khẩu. Lần đăng nhập sau hãy dùng mật khẩu mới.");
+        }
     }
 
     private void ShowAbout()

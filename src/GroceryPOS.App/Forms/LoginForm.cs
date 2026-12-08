@@ -1,112 +1,122 @@
-using GroceryPOS.Application.Authentication;
-using GroceryPOS.UI.Controls.Buttons;
+using GroceryPOS.Presentation.Authentication;
+using GroceryPOS.Presentation.Mvp;
+using GroceryPOS.UI.Controls.Forms;
+using GroceryPOS.UI.Controls.Icons;
 using GroceryPOS.UI.Controls.Inputs;
 using GroceryPOS.UI.Controls.Theming;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace GroceryPOS.App.Forms;
 
-/// <summary>Sign-in screen. On success the session is already stored in <c>IUserSessionStore</c>; the caller reads it from there.</summary>
-public sealed class LoginForm : Form
+/// <summary>
+/// Sign-in window – passive MVP view of <see cref="LoginPresenter"/>. On success the session is already stored in
+/// <c>IUserSessionStore</c>; the caller reads it from there. Laid out by <see cref="BaseEditDialog"/> (no fixed
+/// positions): captions, a wrapped error banner and the footer size the window, so a long lockout message or a large
+/// system font no longer runs into the button. Enter in the username box moves to the password (or signs in when it is
+/// already filled); Enter in the password box signs in; Thoát leaves the app.
+/// </summary>
+public sealed class LoginForm : BaseEditDialog, ILoginView
 {
-    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly LoginPresenter _presenter;
     private readonly ModernTextBox _username;
-    private readonly ModernTextBox _password;
-    private readonly ModernButton _signIn;
-    private readonly Label _error;
+    private readonly ModernPasswordBox _password;
+    private Control? _pendingFocus;
 
-    public LoginForm(IServiceScopeFactory scopeFactory)
+    public LoginForm(LoginPresenter presenter)
+        : base("GroceryPOS - Đăng nhập", contentWidth: 340)
     {
-        _scopeFactory = scopeFactory;
-
-        Text = "GroceryPOS - Đăng nhập";
+        _presenter = presenter;
         Icon = Hosting.AppInfo.Icon ?? Icon;
-        ClientSize = new Size(380, 360);
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
+        ShowInTaskbar = true; // the first window of the app
+        ConfirmDiscard = false;
+        CloseOnEscape = false; // a stray Esc must not quit the app at the counter; Thoát does
+        SaveText = "Đăng nhập";
+        CancelText = "Thoát";
+        SaveButton.IconGlyph = null;
+        AcceptButton = null; // Enter is handled per box (username → password → sign in)
 
-        var title = new Label
+        AddNote("GroceryPOS", NoteTone.Normal, FontRole.Headline, FontStyle.Bold);
+        AddNote("Đăng nhập để tiếp tục", NoteTone.Muted);
+        _username = AddField("Tên đăng nhập", new ModernTextBox
         {
-            Text = "GroceryPOS",
-            Font = ThemeFonts.Get(FontRole.Headline, FontStyle.Bold),
-            AutoSize = true,
-            Location = new Point(32, 36),
-        };
+            IconGlyph = Glyphs.Contact,
+            PlaceholderText = "VD: thungan1",
+            ReserveMessageSpace = false,
+        }, track: false);
+        _password = AddField("Mật khẩu", new ModernPasswordBox { PlaceholderText = "Mật khẩu" }, track: false);
+        AddNote($"Phiên bản {Hosting.AppInfo.Version}", NoteTone.Muted, FontRole.Caption);
 
-        var subtitle = new Label
+        _username.EnterPressed += (_, _) =>
         {
-            Text = "Đăng nhập để tiếp tục",
-            Font = ThemeFonts.Get(FontRole.Caption),
-            AutoSize = true,
-            Location = new Point(32, 72),
+            if (_password.Text.Length == 0)
+            {
+                _password.Focus();
+            }
+            else
+            {
+                SaveButton.PerformClick();
+            }
         };
+        _password.EnterPressed += (_, _) => SaveButton.PerformClick();
 
-        _username = new ModernTextBox
-        {
-            PlaceholderText = "Tên đăng nhập",
-            Location = new Point(32, 108),
-            Width = 316,
-        };
-
-        _password = new ModernTextBox
-        {
-            PlaceholderText = "Mật khẩu",
-            UseSystemPasswordChar = true,
-            Location = new Point(32, 170),
-            Width = 316,
-        };
-
-        _error = new Label
-        {
-            ForeColor = Color.Firebrick,
-            Location = new Point(32, 226),
-            Size = new Size(316, 40),
-            Visible = false,
-        };
-
-        _signIn = new ModernButton
-        {
-            Text = "Đăng nhập",
-            Variant = ButtonVariant.Primary,
-            Location = new Point(32, 272),
-            Size = new Size(316, 40),
-        };
-        _signIn.Click += async (_, _) => await SignInAsync();
-
-        _username.EnterPressed += (_, _) => _password.Focus();
-        _password.EnterPressed += async (_, _) => await SignInAsync();
-
-        Controls.AddRange([title, subtitle, _username, _password, _error, _signIn]);
-        AcceptButton = null;
-
-        Load += (_, _) => ThemeManager.Track(this);
+        _presenter.Attach(this);
     }
 
-    private async Task SignInAsync()
-    {
-        _error.Visible = false;
-        _signIn.Enabled = false;
-        try
-        {
-            using var scope = _scopeFactory.CreateScope();
-            var auth = scope.ServiceProvider.GetRequiredService<IAuthService>();
-            var result = await auth.LoginAsync(_username.Text, _password.Text);
-            if (result.IsSuccess)
-            {
-                DialogResult = DialogResult.OK;
-                return;
-            }
+    string ILoginView.Username => _username.Text;
 
-            _error.Text = result.Error.Message;
-            _error.Visible = true;
-            _password.Clear();
+    string ILoginView.Password => _password.Text;
+
+    bool IView.IsAlive => IsAlive;
+
+    protected override Task<string?> SaveAsync() => _presenter.SignInAsync();
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e); // focuses the first box…
+        if (_pendingFocus is { } target)
+        {
+            _pendingFocus = null;
+            target.Focus(); // …unless the presenter asked for the password (remembered account)
+        }
+    }
+
+    void ILoginView.ShowUsername(string username) => _username.Text = username;
+
+    void ILoginView.ClearPassword() => _password.Reset();
+
+    void ILoginView.FocusUsername()
+    {
+        if (Visible)
+        {
+            _username.Focus();
+            _username.SelectAll();
+        }
+        else
+        {
+            _pendingFocus = _username;
+        }
+    }
+
+    void ILoginView.FocusPassword()
+    {
+        if (Visible)
+        {
             _password.Focus();
         }
-        finally
+        else
         {
-            _signIn.Enabled = true;
+            _pendingFocus = _password;
         }
     }
+
+    void IView.ShowWarning(string message, string title) => ShowWarning(message, title);
+
+    void IView.ShowInfo(string message, string title) => ShowInfo(message, title);
+
+    bool IView.Confirm(string message, string title, string confirmText, bool danger) =>
+        Confirm(message, title, confirmText, danger: danger);
+
+    void IView.ToastSuccess(string message, string? title) => ToastSuccess(message, title);
+
+    void IView.ToastError(string message, string? title) => ToastError(message, title);
 }

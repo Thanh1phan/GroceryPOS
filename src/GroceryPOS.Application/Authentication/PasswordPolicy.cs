@@ -1,5 +1,8 @@
 namespace GroceryPOS.Application.Authentication;
 
+/// <summary>One requirement of <see cref="PasswordPolicy"/> and whether a password meets it (live checklist in Đổi mật khẩu).</summary>
+public sealed record PasswordRuleCheck(string Text, bool Met);
+
 /// <summary>Minimum password requirements: at least 8 characters with both letters and digits.</summary>
 public static class PasswordPolicy
 {
@@ -18,6 +21,20 @@ public static class PasswordPolicy
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The requirements of <see cref="Validate"/> one by one, in the order they are checked, so a form can tick them off
+    /// while the user types. A password meeting all of them is accepted by <see cref="Validate"/>.
+    /// </summary>
+    public static IReadOnlyList<PasswordRuleCheck> Check(string? password)
+    {
+        password ??= string.Empty;
+        return
+        [
+            new($"Ít nhất {MinLength} ký tự", password.Length >= MinLength),
+            new("Có cả chữ và số", password.Any(char.IsLetter) && password.Any(char.IsDigit)),
+        ];
     }
 
     // No look-alike characters (0/O, 1/l/I) so the password can be read out or written on paper.

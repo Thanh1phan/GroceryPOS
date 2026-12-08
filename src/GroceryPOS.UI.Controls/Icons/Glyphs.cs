@@ -58,4 +58,10 @@ public static class Glyphs
     public const string Help = "\uE897";
     public const string Copy = "\uE8C8";
     public const string Close = "\uE8BB";
+
+    /// <summary>Eye: show a password (trailing icon of a password box).</summary>
+    public const string View = "\uE890";
+
+    /// <summary>Crossed-out eye: hide the password again.</summary>
+    public const string Hide = "\uED1A";
 }

@@ -1,6 +1,7 @@
 using FluentValidation;
 using GroceryPOS.Application.Abstractions;
 using GroceryPOS.Application.Auditing;
+using GroceryPOS.Application.Authentication;
 using GroceryPOS.Application.Backup;
 using GroceryPOS.Application.Catalog;
 using GroceryPOS.Application.Common;
@@ -266,6 +267,10 @@ internal sealed class TestHost : IDisposable
         services.AddScoped(_ => StoreProfile);
         services.AddScoped(_ => SalesOptions);
         services.AddSingleton<TimeProvider>(Clock);
+        services.AddSingleton(Auth);
+        services.AddScoped<IAuthService>(sp => sp.GetRequiredService<FakeAuthService>());
+        services.AddSingleton(GroceryPOS.Domain.Identity.LockoutPolicy.Default);
+        services.AddSingleton<GroceryPOS.Presentation.Authentication.ILoginPreferences>(LoginPreferences);
         services.AddPresentation();
         Provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
     }
@@ -320,6 +325,10 @@ internal sealed class TestHost : IDisposable
     public SalesOptions SalesOptions { get; set; } = SalesOptions.Default;
 
     public FixedClock Clock { get; } = new();
+
+    public FakeAuthService Auth { get; } = new();
+
+    public FakeLoginPreferences LoginPreferences { get; } = new();
 
     public ServiceProvider Provider { get; }
 

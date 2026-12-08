@@ -42,6 +42,20 @@ public class PasswordPolicyTests
     [InlineData("12345678", false)]
     public void Requires_length_letters_and_digits(string password, bool valid) =>
         Assert.Equal(valid, PasswordPolicy.Validate(password) is null);
+
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData("abc1", false, true)]
+    [InlineData("matkhaumoi", true, false)]
+    [InlineData("matkhau123", true, true)]
+    public void Check_ticks_off_each_rule(string? password, bool length, bool mix)
+    {
+        var rules = PasswordPolicy.Check(password);
+
+        Assert.Equal(new[] { length, mix }, rules.Select(r => r.Met));
+        Assert.Equal("Ít nhất 8 ký tự", rules[0].Text);
+        Assert.Equal(rules.All(r => r.Met), PasswordPolicy.Validate(password) is null);
+    }
 }
 
 public class ResultTests

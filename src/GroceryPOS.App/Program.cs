@@ -1,6 +1,7 @@
 using GroceryPOS.App.Forms;
 using GroceryPOS.App.Hosting;
 using GroceryPOS.App.Preferences;
+using GroceryPOS.Presentation.Authentication;
 using GroceryPOS.Application;
 using GroceryPOS.Application.Abstractions;
 using GroceryPOS.Application.Backup;
@@ -97,6 +98,7 @@ internal static class Program
         services.AddInfrastructure(database, seed, parkedOrders);
         services.AddApplication(store: store, backup: backup);
         services.AddPresentation();
+        services.AddSingleton<ILoginPreferences, MachineLoginPreferences>(); // last account of this machine
         using var provider = services.BuildServiceProvider();
 
         var logger = provider.GetRequiredService<Serilog.ILogger>();
@@ -160,7 +162,7 @@ internal static class Program
 
         while (true)
         {
-            using var login = new LoginForm(scopeFactory);
+            using var login = new LoginForm(provider.GetRequiredService<LoginPresenter>());
             if (login.ShowDialog() != DialogResult.OK)
             {
                 return;
@@ -168,10 +170,10 @@ internal static class Program
 
             if (currentUser.Session is { MustChangePassword: true })
             {
-                using var changePassword = new ChangePasswordForm(scopeFactory, mandatory: true);
+                using var changePassword = new ChangePasswordForm(provider.GetRequiredService<ChangePasswordPresenter>().For(mandatory: true));
                 if (changePassword.ShowDialog() != DialogResult.OK)
                 {
-                    continue;
+                    continue; // the dialog signed the account out ("Đăng xuất")
                 }
             }
 
