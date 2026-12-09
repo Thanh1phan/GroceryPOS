@@ -231,6 +231,8 @@ internal sealed class TestHost : IDisposable
         services.AddScoped<IProductService>(sp => sp.GetRequiredService<FakeProductService>());
         services.AddScoped<IProductImportExportAppService>(sp => sp.GetRequiredService<FakeProductService>());
         services.AddTransient<IValidator<SaveProductRequest>, SaveProductRequestValidator>();
+        services.AddSingleton(PriceHistory);
+        services.AddScoped<IPriceHistoryService>(sp => sp.GetRequiredService<FakePriceHistoryService>());
         services.AddSingleton(Roles);
         services.AddScoped<IRoleService>(sp => sp.GetRequiredService<FakeRoleService>());
         services.AddTransient<IValidator<SaveRoleRequest>, SaveRoleRequestValidator>();
@@ -288,6 +290,8 @@ internal sealed class TestHost : IDisposable
     public FakeUserManagementService Users { get; } = new();
 
     public FakeProductService Products { get; } = new();
+
+    public FakePriceHistoryService PriceHistory { get; } = new();
 
     public FakeInventoryService Inventory { get; } = new();
 

@@ -68,7 +68,7 @@ internal sealed class ProductListScreen : BaseListView<ProductListItem>, IProduc
 
     void IProductListView.OpenPriceHistory(ProductListItem product)
     {
-        using var dialog = new PriceHistoryForm(_services.GetRequiredService<IServiceScopeFactory>(), product.Id, product.Name);
+        using var dialog = new PriceHistoryForm(_services.GetRequiredService<PriceHistoryPresenter>().For(product));
         dialog.ShowDialog(this);
     }
 

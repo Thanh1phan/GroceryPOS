@@ -1,74 +1,217 @@
-using GroceryPOS.Application.Catalog;
+using GroceryPOS.Presentation.Catalog;
+using GroceryPOS.Presentation.Mvp;
 using GroceryPOS.UI.Controls.Buttons;
+using GroceryPOS.UI.Controls.Display;
+using GroceryPOS.UI.Controls.Display.Core;
+using GroceryPOS.UI.Controls.Feedback;
+using GroceryPOS.UI.Controls.Forms;
 using GroceryPOS.UI.Controls.Grids;
+using GroceryPOS.UI.Controls.Icons;
 using GroceryPOS.UI.Controls.Inputs;
 using GroceryPOS.UI.Controls.Theming;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace GroceryPOS.App.Forms.Dialogs;
 
-/// <summary>Read-only price-change history of one product (manual edits and goods-receipt cost changes alike).</summary>
-internal sealed class PriceHistoryForm : Form
+/// <summary>
+/// Lịch sử giá of one product (manual edits and goods-receipt cost changes alike): quick periods, KPI cards for the
+/// current prices and how they moved, and each change in ₫ / % with the margin it left. Passive MVP view of
+/// <see cref="PriceHistoryPresenter"/>; laid out with docking and wrapping rows, so a long product name, a narrow
+/// window or a large Windows text size never cuts anything off (layout pass 2).
+/// </summary>
+internal sealed class PriceHistoryForm : Form, IPriceHistoryView
 {
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly int _productId;
+    private readonly PriceHistoryPresenter _presenter;
+    private readonly FormNote _heading;
+    private readonly ModernSegmentedControl _period;
     private readonly ModernDatePicker _from;
     private readonly ModernDatePicker _to;
+    private readonly StatCard _count;
+    private readonly StatCard _sell;
+    private readonly StatCard _cost;
+    private readonly StatCard _margin;
+    private readonly FormNote _status;
     private readonly ModernDataGrid _grid;
+    private bool _rendering;
 
-    public PriceHistoryForm(IServiceScopeFactory scopeFactory, int productId, string productName)
+    public PriceHistoryForm(PriceHistoryPresenter presenter)
     {
-        _scopeFactory = scopeFactory;
-        _productId = productId;
-
-        Text = $"Lịch sử giá – {productName}";
-        ClientSize = new Size(1040, 480);
-        StartPosition = FormStartPosition.CenterScreen;
+        _presenter = presenter;
+        Text = presenter.Title;
+        StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
+        ClientSize = new Size(1120, 640);
+        MinimumSize = new Size(720, 520);
+        Padding = new Padding(20, 16, 20, 16);
 
-        _from = new ModernDatePicker { Location = new Point(16, 16), Width = 160, PlaceholderText = "Từ ngày" };
-        _to = new ModernDatePicker { Location = new Point(184, 16), Width = 160, PlaceholderText = "Đến ngày" };
+        _heading = new FormNote { Dock = DockStyle.Top, FontRole = FontRole.Title, TextStyle = FontStyle.Bold, Text = presenter.Heading };
 
-        var filter = new ModernButton { Text = "Lọc", Variant = ButtonVariant.Secondary, Location = new Point(352, 16), Size = new Size(80, 36) };
-        filter.Click += async (_, _) => await ReloadAsync();
-
-        var clear = new ModernButton { Text = "Bỏ lọc", Variant = ButtonVariant.Ghost, Location = new Point(440, 16), Size = new Size(80, 36) };
-        clear.Click += async (_, _) =>
+        _period = new ModernSegmentedControl { Margin = new Padding(0, 0, 16, 8) };
+        _period.SetItems(PriceHistoryPresenter.PeriodNames, (int)presenter.Period);
+        _period.Size = _period.GetPreferredSize(Size.Empty);
+        _period.SelectedIndexChanged += async (_, _) =>
         {
-            _from.Value = null;
-            _to.Value = null;
-            await ReloadAsync();
+            if (!_rendering && _period.SelectedIndex >= 0)
+            {
+                await _presenter.SelectPeriodAsync((PriceHistoryPeriod)_period.SelectedIndex);
+            }
         };
 
-        _grid = new ModernDataGrid { Location = new Point(16, 64), Size = new Size(1008, 400), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom, EmptyText = "Chưa có thay đổi giá nào." };
-        _grid.AddDateColumn(nameof(PriceHistoryEntry.ChangedAt), "Thời gian", withTime: true);
-        _grid.AddMoneyColumn(nameof(PriceHistoryEntry.OldCostPrice), "Giá vốn cũ");
-        _grid.AddMoneyColumn(nameof(PriceHistoryEntry.NewCostPrice), "Giá vốn mới");
-        _grid.AddMoneyColumn(nameof(PriceHistoryEntry.OldSellPrice), "Giá bán cũ");
-        _grid.AddMoneyColumn(nameof(PriceHistoryEntry.NewSellPrice), "Giá bán mới");
-        _grid.AddTextColumn(nameof(PriceHistoryEntry.ChangedByUsername), "Người thay đổi", width: 120, searchable: false);
-        _grid.AddTextColumn(nameof(PriceHistoryEntry.SourceName), "Nguồn", width: 100, searchable: false);
-        _grid.AddTextColumn(nameof(PriceHistoryEntry.Note), "Ghi chú", width: 0);
+        _from = new ModernDatePicker { Width = 150, AllowEmpty = true, Value = null, PlaceholderText = "Từ đầu", ReserveMessageSpace = false, Margin = new Padding(0, 0, 6, 8) };
+        _to = new ModernDatePicker { Width = 150, AllowEmpty = true, Value = null, PlaceholderText = "Đến nay", ReserveMessageSpace = false, Margin = new Padding(0, 0, 0, 8) };
+        _from.ValueChanged += async (_, _) => await RangeTypedAsync();
+        _to.ValueChanged += async (_, _) => await RangeTypedAsync();
 
-        Controls.AddRange([_from, _to, filter, clear, _grid]);
+        var filter = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(0, 8, 0, 0) };
+        filter.Controls.AddRange([
+            _period,
+            new Label { Text = "Từ ngày", AutoSize = true, Margin = new Padding(0, 10, 6, 0) }, _from,
+            new Label { Text = "đến", AutoSize = true, Margin = new Padding(4, 10, 6, 0) }, _to,
+        ]);
 
+        _count = Stat("Số lần đổi giá", Glyphs.History);
+        _sell = Stat("Giá bán hiện tại", Glyphs.Cart);
+        _cost = Stat("Giá vốn hiện tại", Glyphs.Package);
+        _margin = Stat("Lãi gộp hiện tại", Glyphs.Add);
+        var stats = new StatCardRow { Padding = new Padding(0, 4, 0, 8) };
+        stats.AddCards(_count, _sell, _cost, _margin);
+
+        _status = new FormNote { Dock = DockStyle.Top, Tone = NoteTone.Muted, Text = "Đang tải…" };
+        var statusGap = new Panel { Dock = DockStyle.Top, Height = 8 };
+
+        _grid = new ModernDataGrid { Dock = DockStyle.Fill, ShowSearch = false, PageSize = 50, EmptyText = "Chưa có thay đổi giá nào." };
+        _grid.AddDateColumn(nameof(PriceHistoryRow.ChangedAt), "Thời gian", width: 130, withTime: true, searchable: false);
+        _grid.AddMoneyColumn(nameof(PriceHistoryRow.OldCostPrice), "Giá vốn cũ", width: 100);
+        _grid.AddMoneyColumn(nameof(PriceHistoryRow.NewCostPrice), "Giá vốn mới", width: 100);
+        _grid.AddTextColumn(nameof(PriceHistoryRow.CostChange), "Thay đổi vốn", width: 140, searchable: false);
+        _grid.AddMoneyColumn(nameof(PriceHistoryRow.OldSellPrice), "Giá bán cũ", width: 100);
+        _grid.AddMoneyColumn(nameof(PriceHistoryRow.NewSellPrice), "Giá bán mới", width: 100);
+        _grid.AddTextColumn(nameof(PriceHistoryRow.SellChange), "Thay đổi bán", width: 140, searchable: false);
+        _grid.AddTextColumn(nameof(PriceHistoryRow.Margin), "Lãi gộp", width: 80, searchable: false);
+        _grid.AddTextColumn(nameof(PriceHistoryRow.ChangedBy), "Người đổi", width: 100, searchable: false);
+        _grid.AddTextColumn(nameof(PriceHistoryRow.Source), "Nguồn", width: 100, searchable: false);
+        _grid.AddTextColumn(nameof(PriceHistoryRow.Note), "Ghi chú", searchable: false);
+        _grid.InnerGrid.CellFormatting += (_, e) =>
+        {
+            if (e.RowIndex < 0 || _grid.InnerGrid.Rows[e.RowIndex].DataBoundItem is not PriceHistoryRow row)
+            {
+                return;
+            }
+
+            var colors = ThemeManager.Current.Colors;
+            switch (_grid.InnerGrid.Columns[e.ColumnIndex].DataPropertyName)
+            {
+                case nameof(PriceHistoryRow.Margin) when row.MarginTone is Tone.Danger or Tone.Warning:
+                    e.CellStyle!.ForeColor = row.MarginTone == Tone.Danger ? colors.Danger : colors.Warning;
+                    break;
+                case nameof(PriceHistoryRow.SellChange) or nameof(PriceHistoryRow.CostChange) when e.Value is "–":
+                    e.CellStyle!.ForeColor = colors.TextSecondary;
+                    break;
+            }
+        };
+
+        var close = new ModernButton { Text = "Đóng (Esc)", Variant = ButtonVariant.Secondary, Dock = DockStyle.Right, AutoFitWidth = true, DialogResult = DialogResult.Cancel };
+        var footer = new Panel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(0, 12, 0, 0) };
+        footer.Controls.Add(close);
+        CancelButton = close;
+
+        // Docked controls are laid out in reverse order of addition: the grid fills what the top rows leave.
+        Controls.Add(_grid);
+        Controls.Add(statusGap);
+        Controls.Add(_status);
+        Controls.Add(stats);
+        Controls.Add(filter);
+        Controls.Add(_heading);
+        Controls.Add(footer);
+
+        _presenter.Attach(this);
         Load += async (_, _) =>
         {
             ThemeManager.Track(this);
-            await ReloadAsync();
+            _period.Size = _period.GetPreferredSize(Size.Empty);
+            await _presenter.LoadAsync();
         };
     }
 
-    private async Task ReloadAsync()
+    public bool IsAlive => !IsDisposed && !Disposing && IsHandleCreated;
+
+    public void Render()
     {
-        using var scope = _scopeFactory.CreateScope();
-        var priceHistory = scope.ServiceProvider.GetRequiredService<IPriceHistoryService>();
-        var from = _from.Value is { } fromDate ? new DateTimeOffset(fromDate) : (DateTimeOffset?)null;
-        var to = _to.Value is { } toDate ? new DateTimeOffset(toDate.AddDays(1)) : (DateTimeOffset?)null;
-        var result = await priceHistory.ListByProductAsync(_productId, from, to);
-        if (result.IsSuccess)
+        _rendering = true;
+        try
         {
-            _grid.SetItems(result.Value);
+            _period.SelectedIndex = (int)_presenter.Period;
+            if (_from.Value != _presenter.From)
+            {
+                _from.Value = _presenter.From;
+            }
+
+            if (_to.Value != _presenter.To)
+            {
+                _to.Value = _presenter.To;
+            }
+        }
+        finally
+        {
+            _rendering = false;
+        }
+
+        if (_presenter.DateError is { } error)
+        {
+            _to.SetError(error);
+        }
+        else
+        {
+            _to.ClearValidation();
+        }
+
+        Show(_count, _presenter.Count);
+        Show(_sell, _presenter.SellPrice);
+        Show(_cost, _presenter.CostPrice);
+        Show(_margin, _presenter.Margin);
+
+        var (text, tone) = _presenter.Status;
+        _status.Set(text, tone.ToNoteTone());
+        if (!_presenter.IsLoading)
+        {
+            _grid.EmptyText = text;
+            _grid.SetItems(_presenter.Rows.ToList());
+        }
+
+        UseWaitCursor = _presenter.IsLoading;
+    }
+
+    private async Task RangeTypedAsync()
+    {
+        if (!_rendering)
+        {
+            await _presenter.SetRangeAsync(_from.Value, _to.Value);
         }
     }
+
+    private static StatCard Stat(string caption, string glyph) => new()
+    {
+        Caption = caption,
+        Glyph = glyph,
+        Accent = BadgeKind.Neutral,
+        Value = "–",
+        Margin = new Padding(0, 0, 16, 0),
+    };
+
+    private static void Show(StatCard card, PriceHistoryStat stat)
+    {
+        card.Value = stat.Value;
+        card.Note = stat.Note;
+        card.Accent = stat.Tone is Tone.Normal or Tone.Muted ? BadgeKind.Neutral : stat.Tone.ToBadgeKind();
+    }
+
+    public void ShowWarning(string message, string title) => ModernDialog.Warning(this, message, title);
+
+    public void ShowInfo(string message, string title) => ModernDialog.Info(this, message, title);
+
+    public bool Confirm(string message, string title, string confirmText, bool danger = false) =>
+        ModernDialog.Confirm(this, message, title, confirmText, danger: danger);
+
+    public void ToastSuccess(string message, string? title = null) => Toaster.Success(this, message, title);
+
+    public void ToastError(string message, string? title = null) => Toaster.Error(this, message, title);
 }
