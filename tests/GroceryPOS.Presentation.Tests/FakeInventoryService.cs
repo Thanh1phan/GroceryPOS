@@ -32,8 +32,25 @@ internal sealed class FakeInventoryService : IInventoryService
             Math.Round(request.Quantity * product.CostPrice, 0), after <= product.MinStockLevel)));
     }
 
-    public Task<Result<StockCountResult>> CountAsync(StockCountRequest request, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("The stock count form saves on its own.");
+    public Error? FailCountWith { get; set; }
+    public StockCountRequest? LastCount { get; private set; }
+
+    public Task<Result<StockCountResult>> CountAsync(StockCountRequest request, CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"count:{request.Lines.Count}");
+        LastCount = request;
+        if (FailCountWith is { } e)
+        {
+            return Task.FromResult(Result.Failure<StockCountResult>(e));
+        }
+
+        var lines = request.Lines.Select(l =>
+        {
+            var p = Stock.Single(s => s.ProductId == l.ProductId);
+            return new StockCountLineResult(p.ProductId, p.ProductCode, p.ProductName, p.Unit, p.StockQuantity, l.CountedQuantity, p.CostPrice);
+        }).ToList();
+        return Task.FromResult(Result.Success(new StockCountResult("KK261211-0001", DateTimeOffset.UnixEpoch, lines)));
+    }
 
     public Task<Result<StockLedger>> GetLedgerAsync(int productId, DateTimeOffset? from = null, DateTimeOffset? to = null, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("The stock card form loads its own data.");

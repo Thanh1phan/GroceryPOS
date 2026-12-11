@@ -39,6 +39,49 @@ public class StockCountSheetTests
     }
 
     [Fact]
+    public void NextUncounted_walks_forward_and_wraps_round_to_the_top()
+    {
+        var sheet = NewSheet();
+        sheet.AddAllActive(); // 1, 2, 3
+        var lines = sheet.Lines;
+
+        Assert.Same(lines[0], sheet.NextUncounted(null));
+        Assert.Same(lines[1], sheet.NextUncounted(lines[0]));
+        sheet.SetCounted(3, 3);
+        Assert.Same(lines[0], sheet.NextUncounted(lines[1])); // DUONG01 counted: wraps to BIA01
+        sheet.SetCounted(1, 48);
+        Assert.Null(sheet.NextUncounted(lines[1])); // only the line itself is left
+        sheet.SetCounted(2, 20);
+        Assert.Null(sheet.NextUncounted(null));
+    }
+
+    [Fact]
+    public void RefreshRecorded_reprices_lines_and_names_counted_ones_whose_book_quantity_moved()
+    {
+        var sheet = NewSheet();
+        sheet.AddAllActive();
+        sheet.SetCounted(1, 45); // 48 on the books when opened
+        var changed = 0;
+        sheet.Changed += (_, _) => changed++;
+
+        var changes = sheet.RefreshRecorded([
+            Item(1, "BIA01", "8934588012112", 1, stock: 46, cost: 11_000), // two sold while counting
+            Item(2, "NUOC01", "8934588063015", 1, stock: 18, cost: 6_000), // moved, but not counted yet
+            Item(3, "DUONG01", null, 2, stock: 3, cost: 22_000),
+        ]);
+
+        var change = Assert.Single(changes);
+        Assert.Equal(1, change.Line.ProductId);
+        Assert.Equal(48m, change.Before);
+        Assert.Equal(46m, change.After);
+        Assert.Equal(-1m, sheet.Find(1)!.Variance); // 45 counted against the fresh 46
+        Assert.Equal(18m, sheet.Find(2)!.Recorded);
+        Assert.Equal(1, changed);
+        Assert.Empty(sheet.RefreshRecorded([Item(1, "BIA01", "8934588012112", 1, stock: 46, cost: 11_000)]));
+        Assert.Equal(1, changed); // nothing new: no Changed event
+    }
+
+    [Fact]
     public void Scan_counts_by_barcode_or_code_with_quantity_prefix()
     {
         var sheet = NewSheet();

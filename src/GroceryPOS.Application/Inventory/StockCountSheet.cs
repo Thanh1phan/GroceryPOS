@@ -20,12 +20,16 @@ public enum StockCountScanOutcome
 
 public sealed record StockCountScanResult(StockCountScanOutcome Outcome, StockCountSheetLine? Line, string Message);
 
+/// <summary>A line whose book quantity moved since the sheet was opened (a sale or receipt during the count).</summary>
+public sealed record StockCountBookChange(StockCountSheetLine Line, decimal Before, decimal After);
+
 /// <summary>One product on the count sheet. <see cref="Counted"/> is null until the product has been counted.</summary>
 public sealed class StockCountSheetLine
 {
     internal StockCountSheetLine(StockItem product) => Product = product;
 
-    public StockItem Product { get; }
+    /// <summary>The product as last read; replaced by <see cref="StockCountSheet.RefreshRecorded"/>.</summary>
+    public StockItem Product { get; internal set; }
 
     public int ProductId => Product.ProductId;
 
@@ -153,6 +157,60 @@ public sealed class StockCountSheet
         }
 
         return removed;
+    }
+
+    /// <summary>
+    /// The first uncounted line after <paramref name="after"/> in sheet order, wrapping round to the top; null when
+    /// every line is counted (Enter in "Số lượng thực tế" walks the sheet with this).
+    /// </summary>
+    public StockCountSheetLine? NextUncounted(StockCountSheetLine? after)
+    {
+        var start = after is null ? -1 : _lines.IndexOf(after);
+        for (var i = 1; i <= _lines.Count; i++)
+        {
+            var line = _lines[(start + i + _lines.Count) % _lines.Count];
+            if (!line.IsCounted && line != after)
+            {
+                return line;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Replaces the products with a fresh read (book quantity, cost, names) so variances match what completing the
+    /// count will write; returns the counted lines whose book quantity moved since the sheet was opened.
+    /// </summary>
+    public IReadOnlyList<StockCountBookChange> RefreshRecorded(IEnumerable<StockItem> current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        var fresh = current.GroupBy(p => p.ProductId).ToDictionary(g => g.Key, g => g.First());
+        var changes = new List<StockCountBookChange>();
+        var touched = false;
+        foreach (var line in _lines)
+        {
+            if (!fresh.TryGetValue(line.ProductId, out var product) || product == line.Product)
+            {
+                continue;
+            }
+
+            if (line.IsCounted && product.StockQuantity != line.Recorded)
+            {
+                changes.Add(new StockCountBookChange(line, line.Recorded, product.StockQuantity));
+            }
+
+            line.Product = product;
+            _byId[product.ProductId] = product;
+            touched = true;
+        }
+
+        if (touched)
+        {
+            OnChanged();
+        }
+
+        return changes;
     }
 
     /// <summary>Removes the lines that have not been counted; returns how many were removed.</summary>

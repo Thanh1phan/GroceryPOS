@@ -216,7 +216,7 @@ internal sealed class InventoryScreen : BaseUserControl, IInventoryView
 
     bool IInventoryView.OpenStockCount(IReadOnlyList<StockItem> catalog)
     {
-        using var form = new StockCountForm(_services.GetRequiredService<IServiceScopeFactory>(), catalog);
+        using var form = new StockCountForm(_services.GetRequiredService<StockCountPresenter>().For(catalog));
         return form.ShowDialog(this) == DialogResult.OK;
     }
 

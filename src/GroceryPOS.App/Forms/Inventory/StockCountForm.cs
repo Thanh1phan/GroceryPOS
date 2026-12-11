@@ -1,86 +1,117 @@
-using GroceryPOS.Application.Formatting;
 using GroceryPOS.Application.Inventory;
+using GroceryPOS.Presentation.Inventory;
+using GroceryPOS.Presentation.Mvp;
 using GroceryPOS.UI.Controls.Buttons;
+using GroceryPOS.UI.Controls.Display;
+using GroceryPOS.UI.Controls.Display.Core;
 using GroceryPOS.UI.Controls.Feedback;
+using GroceryPOS.UI.Controls.Forms;
 using GroceryPOS.UI.Controls.Grids;
 using GroceryPOS.UI.Controls.Icons;
 using GroceryPOS.UI.Controls.Inputs;
 using GroceryPOS.UI.Controls.Theming;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace GroceryPOS.App.Forms.Inventory;
 
 /// <summary>
-/// Phiếu kiểm kê: scan items on the shelf (each scan +1, <c>12*mã</c> +12) or pick a category / all products and
-/// type the counted quantity line by line (Enter moves to the next uncounted product). Shows variance and its value
-/// per line and in total; "Hoàn tất kiểm kê" (F9) applies the counted lines only. State lives in <see cref="StockCountSheet"/>.
+/// Phiếu kiểm kê: scan items on the shelf (each scan +1, <c>12*mã</c> +12) or pick a category / all products and type
+/// the counted quantity line by line (Enter moves to the next uncounted product). KPI cards for progress, shortage,
+/// surplus and net variance; a Tất cả / Chưa đếm / Lệch / Khớp filter; "Hoàn tất kiểm kê" (F9) applies the counted lines
+/// only. Passive MVP view of <see cref="StockCountPresenter"/>, laid out with docking, wrapping rows and a
+/// <see cref="FormStack"/> side panel, so a long product name or a large Windows text size never cuts anything off
+/// (layout pass 2).
 /// </summary>
-internal sealed class StockCountForm : Form
+internal sealed class StockCountForm : Form, IStockCountView
 {
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly StockCountSheet _sheet;
+    private readonly StockCountPresenter _presenter;
     private readonly ModernTextBox _scan;
-    private readonly Label _scanMessage;
     private readonly ModernComboBox _category;
+    private readonly StatCard _progress;
+    private readonly StatCard _shortage;
+    private readonly StatCard _surplus;
+    private readonly StatCard _net;
+    private readonly FormNote _status;
+    private readonly ModernSegmentedControl _filter;
     private readonly ModernDataGrid _grid;
-    private readonly Label _selectedName;
+    private readonly FormNote _selectedName;
+    private readonly FormNote _selectedDetail;
+    private readonly FormNote _countedCaption;
     private readonly ModernNumericBox _counted;
-    private readonly Label _totals;
-    private readonly Label _blocker;
+    private readonly FormNote _selectedPreview;
+    private readonly ModernButton _apply;
+    private readonly ModernButton _clear;
+    private readonly ModernButton _remove;
+    private readonly ModernButton _matchRest;
+    private readonly ModernButton _dropRest;
+    private readonly ModernButton _copy;
     private readonly ModernTextBox _note;
     private readonly ModernButton _complete;
-    private bool _completed;
+    private bool _rendering;
+    private int _shownRevision = -1;
 
-    public StockCountForm(IServiceScopeFactory scopeFactory, IReadOnlyList<StockItem> catalog)
+    public StockCountForm(StockCountPresenter presenter)
     {
-        _scopeFactory = scopeFactory;
-        _sheet = new StockCountSheet(catalog);
-        _sheet.Changed += (_, _) => RenderTotals();
-
-        Text = "Kiểm kê kho";
+        _presenter = presenter;
+        Text = StockCountPresenter.Title;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
-        ClientSize = new Size(1180, 720);
-        Padding = new Padding(20);
+        ClientSize = new Size(1200, 740);
+        MinimumSize = new Size(860, 600);
+        Padding = new Padding(20, 16, 20, 16);
         KeyPreview = true;
 
-        // ---- Top: scan + add -----------------------------------------------------------------------
-        _scan = new ModernTextBox { Width = 360, IconGlyph = Glyphs.Barcode, PlaceholderText = "Quét mã vạch / nhập mã SP (12*mã = 12 cái)", ReserveMessageSpace = false };
-        _scan.EnterPressed += (_, _) => ScanNow();
+        // ---- Top: scan + add (wraps on a narrow window) --------------------------------------------
+        _scan = new ModernTextBox
+        {
+            Width = 360,
+            IconGlyph = Glyphs.Barcode,
+            PlaceholderText = "Quét mã vạch / nhập mã SP (12*mã = 12 cái) – F2",
+            ReserveMessageSpace = false,
+            Margin = new Padding(0, 0, 16, 8),
+        };
+        _scan.EnterPressed += (_, _) =>
+        {
+            var text = _scan.Text;
+            _scan.Clear();
+            _presenter.Scan(text);
+        };
         _category = new ModernComboBox
         {
-            Width = 220,
+            Width = 240,
             DropDownStyle = ComboBoxStyle.DropDownList,
             ReserveMessageSpace = false,
-            DisplayMember = nameof(CategoryOption.Name),
-            ValueMember = nameof(CategoryOption.Id),
-            DataSource = catalog
-                .Where(p => p.IsActive)
-                .GroupBy(p => (p.CategoryId, p.CategoryName))
-                .Select(g => new CategoryOption(g.Key.CategoryId, $"{g.Key.CategoryName} ({g.Count()})"))
-                .OrderBy(c => c.Name, StringComparer.Create(Vnd.Culture, ignoreCase: true))
-                .ToList(),
-            Margin = new Padding(16, 0, 0, 0),
+            DisplayMember = nameof(StockCountCategoryOption.Name),
+            ValueMember = nameof(StockCountCategoryOption.Id),
+            DataSource = presenter.Categories.ToList(),
+            Margin = new Padding(0, 0, 8, 8),
         };
-        var addCategory = Button("Thêm cả nhóm", ButtonVariant.Secondary, () =>
-        {
-            if (_category.SelectedValue is int id)
-            {
-                Report(_sheet.AddCategory(id) is var n && n > 0 ? $"Đã thêm {n} sản phẩm của nhóm." : "Các sản phẩm của nhóm đã có trong phiếu.");
-                RenderLines();
-            }
-        });
-        var addAll = Button("Thêm tất cả SP", ButtonVariant.Secondary, () =>
-        {
-            Report($"Đã thêm {_sheet.AddAllActive()} sản phẩm.");
-            RenderLines();
-        });
-        var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 52, WrapContents = false };
+        var addCategory = Button("Thêm cả nhóm", ButtonVariant.Secondary, () => _presenter.AddCategory(_category.SelectedValue as int?));
+        var addAll = Button("Thêm tất cả SP", ButtonVariant.Secondary, _presenter.AddAll);
+        var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
         top.Controls.AddRange([_scan, _category, addCategory, addAll]);
-        _scanMessage = new Label { Dock = DockStyle.Top, Height = 26, ForeColor = SystemColors.GrayText, Text = "Tồn sổ sách lấy tại thời điểm mở phiếu. Sản phẩm chưa đếm sẽ giữ nguyên tồn." };
 
-        // ---- Grid --------------------------------------------------------------------------------
-        _grid = new ModernDataGrid { Dock = DockStyle.Fill, EmptyText = "Quét mã hoặc thêm sản phẩm để bắt đầu kiểm kê.", PageSize = 100 };
+        // ---- KPI cards + status ----------------------------------------------------------------------
+        _progress = Stat("Đã đếm", Glyphs.Completed);
+        _shortage = Stat("Giá trị thiếu", Glyphs.Warning);
+        _surplus = Stat("Giá trị thừa", Glyphs.Add);
+        _net = Stat("Chênh lệch ròng", Glyphs.Calculator);
+        var stats = new StatCardRow { Padding = new Padding(0, 4, 0, 8) };
+        stats.AddCards(_progress, _shortage, _surplus, _net);
+        _status = new FormNote { Dock = DockStyle.Top, Tone = NoteTone.Muted };
+        var statusGap = new Panel { Dock = DockStyle.Top, Height = 8 };
+
+        // ---- Grid with the filter in its toolbar -----------------------------------------------------
+        _filter = new ModernSegmentedControl { Margin = new Padding(0, 0, 8, 0) };
+        _filter.SetItems(presenter.FilterNames);
+        _filter.SelectedIndexChanged += (_, _) =>
+        {
+            if (!_rendering && _filter.SelectedIndex >= 0)
+            {
+                _presenter.SetFilter((StockCountFilter)_filter.SelectedIndex);
+            }
+        };
+        _grid = new ModernDataGrid { Dock = DockStyle.Fill, PageSize = 100, SearchPlaceholder = "Tìm mã, tên, nhóm…" };
+        _grid.ToolbarItems.Controls.Add(_filter);
         _grid.AddTextColumn(nameof(StockCountSheetLine.ProductCode), "Mã SP", width: 100);
         _grid.AddTextColumn(nameof(StockCountSheetLine.ProductName), "Tên sản phẩm");
         _grid.AddTextColumn(nameof(StockCountSheetLine.CategoryName), "Nhóm", width: 130);
@@ -90,252 +121,235 @@ internal sealed class StockCountForm : Form
         _grid.AddNumberColumn(nameof(StockCountSheetLine.Variance), "Chênh lệch", width: 95, decimals: 3);
         _grid.AddMoneyColumn(nameof(StockCountSheetLine.VarianceValue), "Giá trị lệch", width: 120);
         _grid.AddTextColumn(nameof(StockCountSheetLine.StatusName), "Trạng thái", width: 90);
-        _grid.SelectionChanged += (_, _) => RenderSelected();
+        _grid.SelectionChanged += (_, _) =>
+        {
+            if (!_rendering)
+            {
+                _presenter.Select(_grid.GetSelected<StockCountSheetLine>());
+            }
+        };
         _grid.RowActivated += (_, _) => FocusCounted();
         _grid.InnerGrid.CellFormatting += OnCellFormatting;
 
-        // ---- Right: line editor ------------------------------------------------------------------
-        _selectedName = new Label { Dock = DockStyle.Top, Height = 48, Font = new Font(Font.FontFamily, 10, FontStyle.Bold), Text = "Chọn một dòng để nhập số lượng" };
-        var countedCaption = new Label { Dock = DockStyle.Top, Height = 22, Text = "Số lượng thực tế (Enter = ghi & sang SP kế tiếp)" };
-        _counted = new ModernNumericBox { Dock = DockStyle.Top, DecimalPlaces = 3, Minimum = 0, Maximum = 1_000_000, AllowEmpty = true, Enabled = false };
-        _counted.EnterPressed += (_, _) => ApplyCounted(moveNext: true);
-        var apply = Button("Ghi số lượng", ButtonVariant.Primary, () => ApplyCounted(moveNext: false));
-        var clear = Button("Xóa số đếm", ButtonVariant.Ghost, () => SetSelected(null));
-        var remove = Button("Bỏ dòng này", ButtonVariant.Ghost, RemoveSelected);
-        var matchRest = Button("SP chưa đếm = sổ sách", ButtonVariant.Secondary, () =>
-        {
-            if (Confirm($"Ghi nhận {_sheet.UncountedCount} sản phẩm chưa đếm có số thực tế bằng tồn sổ sách?"))
-            {
-                _sheet.MarkUncountedAsRecorded();
-                RenderLines();
-            }
-        });
-        var dropRest = Button("Bỏ các SP chưa đếm", ButtonVariant.Secondary, () =>
-        {
-            Report($"Đã bỏ {_sheet.RemoveUncounted()} sản phẩm chưa đếm khỏi phiếu.");
-            RenderLines();
-        });
-        var lineButtons = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 150, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
-        foreach (var b in new[] { apply, clear, remove, matchRest, dropRest })
-        {
-            b.Width = 260;
-            b.Margin = new Padding(0, 0, 0, 6);
-        }
+        // ---- Right: line editor + sheet actions, stacked so wrapped names push the rest down --------
+        var side = new FormStack { Gap = 6 };
+        _selectedName = side.Add(new FormNote { FontRole = FontRole.Subtitle, TextStyle = FontStyle.Bold });
+        _selectedDetail = side.Add(new FormNote { Tone = NoteTone.Muted }, gapBefore: 2);
+        _countedCaption = side.Add(new FormNote(), gapBefore: 12);
+        _counted = side.Add(new ModernNumericBox { DecimalPlaces = 3, Minimum = 0, Maximum = 1_000_000, AllowEmpty = true }, gapBefore: 2);
+        _counted.EnterPressed += (_, _) => _presenter.ApplyCounted(moveNext: true);
+        _selectedPreview = side.Add(new FormNote { MinLines = 1 }, gapBefore: 2);
+        _apply = side.Add(SideButton("Ghi số lượng (Enter)", ButtonVariant.Primary, () => _presenter.ApplyCounted(moveNext: false)), gapBefore: 8);
+        _clear = side.Add(SideButton("Xóa số đếm", ButtonVariant.Ghost, _presenter.ClearSelected));
+        _remove = side.Add(SideButton("Bỏ dòng này", ButtonVariant.Ghost, _presenter.RemoveSelected));
+        side.Add(new FormNote { Text = "Cả phiếu", Tone = NoteTone.Muted, TextStyle = FontStyle.Bold }, gapBefore: 16);
+        _matchRest = side.Add(SideButton("SP chưa đếm = sổ sách", ButtonVariant.Secondary, _presenter.MatchRest));
+        _dropRest = side.Add(SideButton("Bỏ các SP chưa đếm", ButtonVariant.Secondary, _presenter.DropRest));
+        _copy = side.Add(SideButton("Sao chép dòng lệch", ButtonVariant.Secondary, _presenter.CopyMismatches));
+        _copy.IconGlyph = Glyphs.Copy;
+        side.Dock = DockStyle.Top;
+        var sideHost = new Panel { Dock = DockStyle.Right, Width = 300, Padding = new Padding(16, 0, 0, 0), AutoScroll = true };
+        sideHost.Controls.Add(side);
 
-        lineButtons.Controls.AddRange([apply, clear, remove]);
-        var sheetButtons = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 110, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(0, 16, 0, 0) };
-        sheetButtons.Controls.AddRange([matchRest, dropRest]);
-
-        var side = new Panel { Dock = DockStyle.Right, Width = 280, Padding = new Padding(16, 0, 0, 0) };
-        side.Controls.Add(sheetButtons);
-        side.Controls.Add(lineButtons);
-        side.Controls.Add(_counted);
-        side.Controls.Add(countedCaption);
-        side.Controls.Add(_selectedName);
-
-        // ---- Bottom: totals, note, complete ------------------------------------------------------
-        _totals = new Label { Dock = DockStyle.Top, Height = 26, Font = new Font(Font.FontFamily, 10, FontStyle.Bold) };
-        _blocker = new Label { Dock = DockStyle.Top, Height = 22 };
-        _note = new ModernTextBox { Width = 560, PlaceholderText = "Ghi chú phiếu kiểm kê (ví dụ: kiểm kê cuối tháng 10, quầy đồ uống)", MaxLength = 500, ReserveMessageSpace = false };
-        _note.InnerTextBox.TextChanged += (_, _) => _sheet.SetNote(_note.Text);
-        _complete = new ModernButton { Text = "Hoàn tất kiểm kê (F9)", Variant = ButtonVariant.Primary, IconGlyph = Glyphs.Accept, Size = new Size(210, 40), Margin = new Padding(16, 0, 0, 0) };
+        // ---- Bottom: note, complete, close ------------------------------------------------------------
+        _note = new ModernTextBox
+        {
+            Dock = DockStyle.Fill,
+            PlaceholderText = "Ghi chú phiếu kiểm kê (ví dụ: kiểm kê cuối tháng, quầy đồ uống)",
+            MaxLength = 500,
+            ReserveMessageSpace = false,
+        };
+        _note.InnerTextBox.TextChanged += (_, _) => _presenter.SetNote(_note.Text);
+        _complete = new ModernButton { Text = "Hoàn tất kiểm kê (F9)", Variant = ButtonVariant.Primary, IconGlyph = Glyphs.Accept, Dock = DockStyle.Right, AutoFitWidth = true };
         _complete.Click += async (_, _) => await CompleteAsync();
-        var close = new ModernButton { Text = "Đóng", Variant = ButtonVariant.Ghost, Size = new Size(100, 40), Margin = new Padding(8, 0, 0, 0) };
+        var close = new ModernButton { Text = "Đóng (Esc)", Variant = ButtonVariant.Ghost, Dock = DockStyle.Right, AutoFitWidth = true };
         close.Click += (_, _) => Close();
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 48, WrapContents = false };
-        actions.Controls.AddRange([_note, _complete, close]);
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 108, Padding = new Padding(0, 8, 0, 0) };
-        bottom.Controls.Add(actions);
-        bottom.Controls.Add(_blocker);
-        bottom.Controls.Add(_totals);
+        CancelButton = close;
+        var buttonGap = new Panel { Dock = DockStyle.Right, Width = 12 };
+        var noteGap = new Panel { Dock = DockStyle.Right, Width = 16 };
+        var footer = new Panel { Dock = DockStyle.Bottom, Height = 56, Padding = new Padding(0, 12, 0, 0) };
+        footer.Controls.Add(_note);
+        footer.Controls.Add(noteGap);
+        footer.Controls.Add(_complete);
+        footer.Controls.Add(buttonGap);
+        footer.Controls.Add(close);
 
+        // Docked controls are laid out in reverse order of addition: the grid fills what the rest leaves.
         Controls.Add(_grid);
-        Controls.Add(side);
-        Controls.Add(bottom);
-        Controls.Add(_scanMessage);
+        Controls.Add(sideHost);
+        Controls.Add(statusGap);
+        Controls.Add(_status);
+        Controls.Add(stats);
         Controls.Add(top);
+        Controls.Add(footer);
 
         KeyDown += async (_, e) =>
         {
-            if (e.KeyCode == Keys.F9)
+            switch (e.KeyCode)
             {
-                e.Handled = true;
-                await CompleteAsync();
-            }
-            else if (e.KeyCode == Keys.F2)
-            {
-                e.Handled = true;
-                _scan.Focus();
+                case Keys.F9:
+                    e.Handled = true;
+                    await CompleteAsync();
+                    break;
+                case Keys.F2:
+                    e.Handled = true;
+                    _scan.Focus();
+                    break;
             }
         };
         FormClosing += (_, e) =>
         {
-            if (!_completed && _sheet.CountedCount > 0
-                && !Confirm($"Phiếu kiểm kê có {_sheet.CountedCount} sản phẩm đã đếm nhưng chưa hoàn tất. Đóng và bỏ phiếu?"))
+            if (_presenter.IsBusy || !_presenter.CanClose())
             {
                 e.Cancel = true;
             }
         };
+
+        _presenter.Attach(this);
         Load += (_, _) =>
         {
             ThemeManager.Track(this);
-            RenderLines();
+            Render();
         };
         Shown += (_, _) => _scan.Focus();
     }
 
-    private static ModernButton Button(string text, ButtonVariant variant, Action onClick)
+    public bool IsAlive => !IsDisposed && !Disposing && IsHandleCreated;
+
+    public void Render()
     {
-        var button = new ModernButton { Text = text, Variant = variant, AutoSize = true, Height = 40, Margin = new Padding(8, 0, 0, 0) };
-        button.Click += (_, _) => onClick();
-        return button;
-    }
-
-    private bool Confirm(string message) =>
-        ModernDialog.Show(this, message, "Kiểm kê kho", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
-
-    private void Report(string message, bool error = false)
-    {
-        _scanMessage.Text = message;
-        _scanMessage.ForeColor = error ? Color.Firebrick : ThemeManager.Current.Colors.TextSecondary;
-    }
-
-    private StockCountSheetLine? Selected => _grid.GetSelected<StockCountSheetLine>();
-
-    private void ScanNow()
-    {
-        var result = _sheet.Scan(_scan.Text);
-        switch (result.Outcome)
+        var p = _presenter;
+        _rendering = true;
+        try
         {
-            case StockCountScanOutcome.Empty:
-                return;
-            case StockCountScanOutcome.NotFound:
-                System.Media.SystemSounds.Beep.Play();
-                Report(result.Message, error: true);
-                break;
-            default:
-                Report(result.Message);
-                RenderLines(result.Line);
-                break;
+            _filter.SetItems(p.FilterNames, (int)p.Filter);
+            _filter.Size = _filter.GetPreferredSize(Size.Empty);
+            if (_shownRevision != p.Revision)
+            {
+                // Rebind only when lines, counts or the filter changed: moving the selection keeps scroll and search.
+                _shownRevision = p.Revision;
+                _grid.EmptyText = p.EmptyText;
+                _grid.SetItems(p.VisibleLines);
+            }
+
+            if (p.Selected is { } selected)
+            {
+                _grid.SelectItem(selected);
+            }
+
+            _selectedName.Text = p.SelectedHeading;
+            _selectedDetail.Text = p.SelectedDetail;
+            _countedCaption.Text = p.CountedCaption;
+            _counted.Enabled = p.CanEditSelected;
+            _counted.SuffixText = p.Selected?.Unit ?? string.Empty;
+            _counted.Value = p.Selected?.Counted;
+            var (preview, previewTone) = p.SelectedPreview;
+            _selectedPreview.Set(preview, previewTone.ToNoteTone());
+        }
+        finally
+        {
+            _rendering = false;
         }
 
-        _scan.Clear();
-        _scan.Focus();
+        Show(_progress, p.Progress);
+        Show(_shortage, p.Shortage);
+        Show(_surplus, p.Surplus);
+        Show(_net, p.Net);
+        var (text, tone) = p.Status;
+        _status.Set(text, tone.ToNoteTone());
+
+        _apply.Enabled = p.CanEditSelected;
+        _clear.Enabled = p.CanEditSelected && p.Selected?.IsCounted == true;
+        _remove.Enabled = p.CanEditSelected;
+        _matchRest.Enabled = p.CanMatchRest;
+        _dropRest.Enabled = p.CanDropRest;
+        _copy.Enabled = p.CanCopy;
+        _complete.Enabled = p.CanComplete;
+        UseWaitCursor = p.IsBusy;
     }
 
-    private void FocusCounted()
+    public decimal? CommitCounted()
     {
-        if (Selected is not null)
+        _counted.Commit();
+        return _counted.Value;
+    }
+
+    public void ShowCountedError(string? message)
+    {
+        if (message is null)
+        {
+            _counted.ClearValidation();
+        }
+        else
+        {
+            _counted.SetError(message);
+        }
+    }
+
+    public void FocusCounted()
+    {
+        if (_counted.Enabled)
         {
             _counted.Focus();
             _counted.SelectAll();
         }
     }
 
-    private void ApplyCounted(bool moveNext)
+    public void FocusScan() => _scan.Focus();
+
+    public void Beep() => System.Media.SystemSounds.Beep.Play();
+
+    public bool CopyToClipboard(string text)
     {
-        if (Selected is not { } line)
+        try
         {
-            return;
+            Clipboard.SetText(text);
+            return true;
         }
-
-        _counted.Commit();
-        SetSelected(_counted.Value);
-        if (!moveNext)
+        catch (System.Runtime.InteropServices.ExternalException ex)
         {
-            return;
-        }
-
-        var lines = _sheet.Lines;
-        var start = lines.ToList().IndexOf(line);
-        var next = lines.Skip(start + 1).FirstOrDefault(l => !l.IsCounted) ?? lines.FirstOrDefault(l => !l.IsCounted);
-        if (next is not null)
-        {
-            _grid.SelectItem(next);
-            FocusCounted();
-        }
-        else
-        {
-            Report("Đã đếm hết các sản phẩm trong phiếu. Nhấn F9 để hoàn tất.");
-            _scan.Focus();
+            Toaster.Error(this, $"Không sao chép được: {ex.Message}");
+            return false;
         }
     }
 
-    private void SetSelected(decimal? counted)
+    private async Task CompleteAsync()
     {
-        if (Selected is not { } line)
+        if (await _presenter.CompleteAsync() && IsAlive)
         {
-            return;
-        }
-
-        var result = _sheet.SetCounted(line.ProductId, counted);
-        if (result.IsFailure)
-        {
-            _counted.SetError(result.Error.Message);
-            return;
-        }
-
-        _counted.ClearValidation();
-        RenderLines(line);
-    }
-
-    private void RemoveSelected()
-    {
-        if (Selected is { } line)
-        {
-            _sheet.Remove(line.ProductId);
-            RenderLines();
+            DialogResult = DialogResult.OK;
         }
     }
 
-    private void RenderLines(StockCountSheetLine? select = null)
+    private static ModernButton Button(string text, ButtonVariant variant, Action onClick)
     {
-        var keep = select ?? Selected;
-        _grid.SetItems(_sheet.Lines);
-        if (keep is not null)
-        {
-            _grid.SelectItem(keep);
-        }
-
-        RenderSelected();
-        RenderTotals();
+        var button = new ModernButton { Text = text, Variant = variant, AutoFitWidth = true, Height = 40, Margin = new Padding(0, 0, 8, 8) };
+        button.Click += (_, _) => onClick();
+        return button;
     }
 
-    private void RenderSelected()
+    /// <summary>A side-panel button: stretched to the panel width by the stack, so it does not fit itself to its caption.</summary>
+    private static ModernButton SideButton(string text, ButtonVariant variant, Action onClick)
     {
-        if (Selected is not { } line)
-        {
-            _selectedName.Text = "Chọn một dòng để nhập số lượng";
-            _counted.Value = null;
-            _counted.Enabled = false;
-            return;
-        }
-
-        _selectedName.Text = $"{line.ProductCode} – {line.ProductName}\nTồn sổ sách: {StockCountSheet.FormatQty(line.Recorded)} {line.Unit}";
-        _counted.Enabled = true;
-        _counted.SuffixText = line.Unit;
-        _counted.Value = line.Counted;
-        _counted.ClearValidation();
+        var button = Button(text, variant, onClick);
+        button.AutoFitWidth = false;
+        return button;
     }
 
-    private void RenderTotals()
+    private static StatCard Stat(string caption, string glyph) => new()
     {
-        _totals.Text =
-            $"{_sheet.Lines.Count:#,0} SP trong phiếu · đã đếm {_sheet.CountedCount:#,0} · lệch {_sheet.MismatchCount:#,0} · "
-            + $"thiếu {Vnd.Format(-_sheet.ShortageValue)} · thừa {Vnd.Format(_sheet.SurplusValue)} · chênh lệch ròng {Vnd.Format(_sheet.NetVarianceValue)}";
-        var colors = ThemeManager.Current.Colors;
-        if (_sheet.Blocker is { } blocker)
-        {
-            _blocker.Text = blocker;
-            _blocker.ForeColor = colors.TextMuted;
-        }
-        else
-        {
-            _blocker.Text = _sheet.Warning ?? "Sẵn sàng hoàn tất kiểm kê.";
-            _blocker.ForeColor = _sheet.Warning is null ? colors.Success : colors.Warning;
-        }
+        Caption = caption,
+        Glyph = glyph,
+        Accent = BadgeKind.Neutral,
+        Value = "–",
+        Margin = new Padding(0, 0, 16, 0),
+    };
 
-        _complete.Enabled = _sheet.CanComplete;
+    private static void Show(StatCard card, StockCountStat stat)
+    {
+        card.Value = stat.Value;
+        card.Note = stat.Note;
+        card.Accent = stat.Tone is Tone.Normal or Tone.Muted ? BadgeKind.Neutral : stat.Tone.ToBadgeKind();
     }
 
     private void OnCellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
@@ -361,61 +375,14 @@ internal sealed class StockCountForm : Form
         };
     }
 
-    private async Task CompleteAsync()
-    {
-        var request = _sheet.BuildRequest();
-        if (request.IsFailure)
-        {
-            Report(request.Error.Message, error: true);
-            return;
-        }
+    public void ShowWarning(string message, string title) => ModernDialog.Warning(this, message, title);
 
-        var message =
-            $"Hoàn tất kiểm kê {_sheet.CountedCount} sản phẩm?\n\n"
-            + $"Lệch {_sheet.MismatchCount} sản phẩm · thiếu {Vnd.Format(-_sheet.ShortageValue)} · thừa {Vnd.Format(_sheet.SurplusValue)}.\n"
-            + "Tồn kho của các sản phẩm đã đếm sẽ được đặt bằng số thực tế."
-            + (_sheet.Warning is { } warning ? $"\n{warning}" : string.Empty);
-        if (!Confirm(message))
-        {
-            return;
-        }
+    public void ShowInfo(string message, string title) => ModernDialog.Info(this, message, title);
 
-        _complete.Enabled = false;
-        try
-        {
-            using var scope = _scopeFactory.CreateScope();
-            var result = await scope.ServiceProvider.GetRequiredService<IInventoryService>().CountAsync(request.Value);
-            if (IsDisposed)
-            {
-                return;
-            }
+    public bool Confirm(string message, string title, string confirmText, bool danger = false) =>
+        ModernDialog.Confirm(this, message, title, confirmText, danger: danger);
 
-            if (result.IsFailure)
-            {
-                Report(result.Error.Message, error: true);
-                return;
-            }
+    public void ToastSuccess(string message, string? title = null) => Toaster.Success(this, message, title);
 
-            var count = result.Value;
-            _completed = true;
-            ModernDialog.Show(
-                this,
-                $"Đã lưu phiếu kiểm kê {count.Code}.\n\n"
-                + $"{count.Lines.Count} sản phẩm, lệch {count.MismatchCount}.\n"
-                + $"Thiếu: {Vnd.Format(-count.ShortageValue)}\nThừa: {Vnd.Format(count.SurplusValue)}\nChênh lệch ròng: {Vnd.Format(count.NetVarianceValue)}",
-                "Kiểm kê kho",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
-            DialogResult = DialogResult.OK;
-        }
-        finally
-        {
-            if (!IsDisposed && !_completed)
-            {
-                _complete.Enabled = _sheet.CanComplete;
-            }
-        }
-    }
-
-    private sealed record CategoryOption(int Id, string Name);
+    public void ToastError(string message, string? title = null) => Toaster.Error(this, message, title);
 }
