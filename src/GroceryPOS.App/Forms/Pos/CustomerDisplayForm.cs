@@ -1,4 +1,6 @@
 using GroceryPOS.Application.Sales;
+using GroceryPOS.Presentation.Sales;
+using GroceryPOS.UI.Controls.Display.Core;
 using GroceryPOS.UI.Controls.Theming;
 
 namespace GroceryPOS.App.Forms.Pos;
@@ -6,163 +8,200 @@ namespace GroceryPOS.App.Forms.Pos;
 /// <summary>
 /// Màn hình khách: a second window facing the customer with the last scanned item, the newest lines and the amount
 /// to pay in very large type. Opens full screen on a second monitor when there is one, otherwise as a normal
-/// window the cashier can drag. Only renders <see cref="CustomerDisplayState"/>; it never takes focus from the counter.
+/// window the cashier can drag (double-click or F11 toggles full screen on the monitor it is on, Esc leaves it).
+/// Only paints the <see cref="CustomerDisplayScene"/> composed for its size from <see cref="CustomerDisplayState"/>,
+/// so text grows with the screen and nothing overlaps; it never takes focus from the counter.
 /// </summary>
 internal sealed class CustomerDisplayForm : Form, IThemeable
 {
-    private readonly Label _headline;
-    private readonly Label _lastName;
-    private readonly Label _lastDetail;
-    private readonly ListView _lines;
-    private readonly Label _items;
-    private readonly Label _discount;
-    private readonly Label _member;
-    private readonly Label _amountCaption;
-    private readonly Label _amount;
-    private readonly Label _footer;
-    private readonly Panel _amountPanel;
+    private const TextFormatFlags BaseFlags =
+        TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+
+    private CustomerDisplayState _state = CustomerDisplayState.Welcome(string.Empty);
+    private CustomerDisplayScene? _scene;
+    private Theme _theme = ThemeManager.Current;
+    private Rectangle _windowedBounds;
 
     public CustomerDisplayForm()
     {
         Text = "Màn hình khách – GroceryPOS";
         ShowInTaskbar = true;
         StartPosition = FormStartPosition.Manual;
-        MinimumSize = new Size(640, 400);
-
-        _headline = Make(FontRole.Headline, FontStyle.Bold, DockStyle.Top, 64, ContentAlignment.MiddleCenter);
-        _lastName = Make(FontRole.Headline, FontStyle.Bold, DockStyle.Top, 60, ContentAlignment.MiddleLeft);
-        _lastDetail = Make(FontRole.Title, FontStyle.Regular, DockStyle.Top, 40, ContentAlignment.MiddleLeft);
-
-        _lines = new ListView
-        {
-            Dock = DockStyle.Fill,
-            View = View.Details,
-            HeaderStyle = ColumnHeaderStyle.None,
-            FullRowSelect = false,
-            BorderStyle = BorderStyle.None,
-            Font = ThemeFonts.Get(FontRole.Subtitle),
-            TabStop = false,
-        };
-        _lines.Columns.Add("Sản phẩm", 360);
-        _lines.Columns.Add("SL × giá", 220);
-        _lines.Columns.Add("Thành tiền", 160, HorizontalAlignment.Right);
-        _lines.Resize += (_, _) => FitColumns();
-
-        _items = Make(FontRole.Subtitle, FontStyle.Regular, DockStyle.Top, 30, ContentAlignment.MiddleRight);
-        _discount = Make(FontRole.Subtitle, FontStyle.Bold, DockStyle.Top, 30, ContentAlignment.MiddleRight);
-        _member = Make(FontRole.Subtitle, FontStyle.Regular, DockStyle.Top, 30, ContentAlignment.MiddleRight);
-        _amountCaption = Make(FontRole.Title, FontStyle.Regular, DockStyle.Top, 40, ContentAlignment.MiddleRight);
-        _amount = Make(FontRole.Display, FontStyle.Bold, DockStyle.Top, 96, ContentAlignment.MiddleRight);
-        _amount.Font = new Font(ThemeFonts.Get(FontRole.Display).FontFamily, 54, FontStyle.Bold);
-        _footer = Make(FontRole.Title, FontStyle.Regular, DockStyle.Top, 44, ContentAlignment.MiddleRight);
-
-        _amountPanel = new Panel { Dock = DockStyle.Bottom, Height = 280, Padding = new Padding(32, 8, 32, 16) };
-        _amountPanel.Controls.AddRange([_footer, _amount, _amountCaption, _member, _discount, _items]);
-
-        var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(32, 8, 32, 8) };
-        body.Controls.Add(_lines);
-        body.Controls.Add(_lastDetail);
-        body.Controls.Add(_lastName);
-
-        Controls.Add(body);
-        Controls.Add(_amountPanel);
-        Controls.Add(_headline);
+        MinimumSize = new Size(480, 320);
+        DoubleBuffered = true;
+        ResizeRedraw = true;
+        KeyPreview = true;
 
         PlaceOnScreen();
         Load += (_, _) => ThemeManager.Track(this);
+        DoubleClick += (_, _) => ToggleFullScreen();
     }
 
     /// <summary>Never steal focus from the counter when shown or refreshed.</summary>
     protected override bool ShowWithoutActivation => true;
 
-    public bool ThemesChildren => true;
+    private bool IsFullScreen => FormBorderStyle == FormBorderStyle.None;
+
+    private float DpiScale => DeviceDpi / 96f;
 
     public void ApplyTheme(Theme theme)
     {
-        var c = theme.Colors;
-        BackColor = c.Background;
-        foreach (var label in new[] { _lastName, _lastDetail, _items, _discount, _member, _amountCaption, _amount, _footer })
-        {
-            label.BackColor = Color.Transparent;
-        }
-
-        _lastName.ForeColor = c.TextPrimary;
-        ForeColor = c.TextPrimary;
-        _headline.BackColor = c.Primary;
-        _headline.ForeColor = c.OnPrimary;
-        _lines.BackColor = c.Background;
-        _lines.ForeColor = c.TextPrimary;
-        _lastDetail.ForeColor = c.TextSecondary;
-        _items.ForeColor = c.TextSecondary;
-        _member.ForeColor = c.TextSecondary;
-        _discount.ForeColor = c.Success;
-        _amountPanel.BackColor = c.Surface;
-        _amountCaption.ForeColor = c.TextSecondary;
-        _amount.ForeColor = c.Primary;
-        _footer.ForeColor = c.TextSecondary;
+        _theme = theme;
+        BackColor = theme.Colors.Background;
+        Invalidate();
     }
 
     public void Render(CustomerDisplayState state)
     {
-        _headline.Text = state.Headline;
-        var shopping = state.Mode == CustomerDisplayMode.Shopping;
-        _lastName.Text = shopping ? state.LastItemName : state.Mode == CustomerDisplayMode.Welcome ? "Xin chào quý khách!" : string.Empty;
-        _lastDetail.Text = shopping ? state.LastItemDetail : string.Empty;
+        _state = state;
+        _scene = null;
+        Invalidate();
+    }
 
-        _lines.BeginUpdate();
-        _lines.Items.Clear();
-        foreach (var line in state.Lines)
+    protected override void OnResize(EventArgs e)
+    {
+        _scene = null;
+        base.OnResize(e);
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        _scene = null;
+        base.OnDpiChanged(e);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.F11 || (e.KeyCode == Keys.Escape && IsFullScreen))
         {
-            _lines.Items.Add(new ListViewItem([line.Name, line.Detail, line.Amount]));
+            ToggleFullScreen();
+            e.Handled = true;
         }
 
-        _lines.EndUpdate();
+        base.OnKeyDown(e);
+    }
 
-        _items.Text = state.ItemsText;
-        _discount.Text = state.DiscountText ?? string.Empty;
-        _member.Text = state.MemberText ?? string.Empty;
-        _amountCaption.Text = state.AmountCaption;
-        _amount.Text = state.Mode == CustomerDisplayMode.Welcome ? string.Empty : state.AmountText;
-        _footer.Text = state.FooterText ?? string.Empty;
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var scale = DpiScale;
+        _scene ??= CustomerDisplayScene.Compose(
+            _state,
+            (int)(ClientSize.Width / scale),
+            (int)(ClientSize.Height / scale));
+
+        var c = _theme.Colors;
+        foreach (var fill in _scene.Fills)
+        {
+            using var brush = new SolidBrush(PaintColor(fill.Paint));
+            e.Graphics.FillRectangle(brush, ToDevice(fill.Bounds, scale));
+        }
+
+        foreach (var text in _scene.Texts)
+        {
+            var bounds = ToDevice(text.Bounds, scale);
+            var style = text.Bold ? FontStyle.Bold : FontStyle.Regular;
+            var size = text.MinFontSize < text.FontSize
+                ? FitText.Choose(Candidates(text), s => Measure(text.Text, s, style), bounds.Width)
+                : text.FontSize;
+            TextRenderer.DrawText(
+                e.Graphics,
+                text.Text,
+                ThemeFonts.GetSize(size, style),
+                bounds,
+                InkColor(text.Ink, c),
+                BaseFlags | TextFormatFlags.EndEllipsis | Align(text.Align));
+        }
+    }
+
+    private Color PaintColor(ScenePaint paint)
+    {
+        var c = _theme.Colors;
+        return paint switch
+        {
+            ScenePaint.Header => c.Primary,
+            ScenePaint.Panel => c.Surface,
+            ScenePaint.Stripe => c.SurfaceAlt,
+            ScenePaint.Highlight => ColorMath.Blend(c.Background, c.Primary, _theme.IsDark ? 0.28 : 0.14),
+            _ => c.Background,
+        };
+    }
+
+    private static Color InkColor(SceneInk ink, ColorTokens c) => ink switch
+    {
+        SceneInk.Muted => c.TextSecondary,
+        SceneInk.Accent => c.Primary,
+        SceneInk.OnHeader => c.OnPrimary,
+        SceneInk.Success => c.Success,
+        _ => c.TextPrimary,
+    };
+
+    private static TextFormatFlags Align(SceneAlign align) => align switch
+    {
+        SceneAlign.Center => TextFormatFlags.HorizontalCenter,
+        SceneAlign.Right => TextFormatFlags.Right,
+        _ => TextFormatFlags.Left,
+    };
+
+    /// <summary>From the full size down to the minimum in steps of about 8 %, on half points (bounded font cache).</summary>
+    private static List<float> Candidates(SceneText text)
+    {
+        var sizes = new List<float>();
+        var size = text.FontSize;
+        while (size > text.MinFontSize)
+        {
+            sizes.Add(size);
+            var next = MathF.Round(size * 0.92f * 2f) / 2f;
+            size = next < size ? next : size - 0.5f;
+        }
+
+        sizes.Add(text.MinFontSize);
+        return sizes;
+    }
+
+    private static int Measure(string text, float size, FontStyle style) =>
+        TextRenderer.MeasureText(text, ThemeFonts.GetSize(size, style), Size.Empty, BaseFlags).Width;
+
+    private static Rectangle ToDevice(SceneRect rect, float scale)
+    {
+        var left = (int)MathF.Round(rect.X * scale);
+        var top = (int)MathF.Round(rect.Y * scale);
+        return Rectangle.FromLTRB(left, top, (int)MathF.Round(rect.Right * scale), (int)MathF.Round(rect.Bottom * scale));
+    }
+
+    private void ToggleFullScreen()
+    {
+        if (IsFullScreen)
+        {
+            WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            Bounds = _windowedBounds.IsEmpty ? DefaultWindowBounds(Screen.FromControl(this)) : _windowedBounds;
+            return;
+        }
+
+        _windowedBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        WindowState = FormWindowState.Normal;
+        FormBorderStyle = FormBorderStyle.None;
+        Bounds = Screen.FromControl(this).Bounds;
     }
 
     private void PlaceOnScreen()
     {
-        var primary = Screen.PrimaryScreen;
         var second = Screen.AllScreens.FirstOrDefault(s => !s.Primary);
         if (second is not null)
         {
             FormBorderStyle = FormBorderStyle.None;
             Bounds = second.Bounds;
-            WindowState = FormWindowState.Maximized;
             return;
         }
 
-        var area = primary?.WorkingArea ?? new Rectangle(0, 0, 1280, 800);
-        Size = new Size(Math.Min(900, area.Width), Math.Min(600, area.Height));
-        Location = new Point(area.Right - Width - 24, area.Top + 24);
+        Bounds = DefaultWindowBounds(Screen.PrimaryScreen);
     }
 
-    private void FitColumns()
+    private static Rectangle DefaultWindowBounds(Screen? screen)
     {
-        var width = _lines.ClientSize.Width;
-        if (width <= 0)
-        {
-            return;
-        }
-
-        _lines.Columns[2].Width = Math.Max(140, width / 5);
-        _lines.Columns[1].Width = Math.Max(180, width / 4);
-        _lines.Columns[0].Width = Math.Max(120, width - _lines.Columns[1].Width - _lines.Columns[2].Width - 4);
+        var area = screen?.WorkingArea ?? new Rectangle(0, 0, 1280, 800);
+        var size = new Size(Math.Min(900, area.Width), Math.Min(600, area.Height));
+        return new Rectangle(new Point(area.Right - size.Width - 24, area.Top + 24), size);
     }
-
-    private static Label Make(FontRole role, FontStyle style, DockStyle dock, int height, ContentAlignment align) => new()
-    {
-        Dock = dock,
-        Height = height,
-        AutoSize = false,
-        AutoEllipsis = true,
-        TextAlign = align,
-        Font = ThemeFonts.Get(role, style),
-    };
 }

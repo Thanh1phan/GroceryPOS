@@ -33,6 +33,9 @@ public sealed record CustomerDisplayState(
 {
     public string AmountText => Vnd.Format(Amount);
 
+    /// <summary>Cart lines older than <see cref="Lines"/> (left out by <c>maxLines</c>), so the screen can say "… và n mặt hàng trước".</summary>
+    public int EarlierLines { get; init; }
+
     public static CustomerDisplayState Welcome(string storeName) => new(
         CustomerDisplayMode.Welcome,
         string.IsNullOrWhiteSpace(storeName) ? "Xin chào quý khách!" : storeName.Trim(),
@@ -48,9 +51,10 @@ public sealed record CustomerDisplayState(
 
     /// <summary>
     /// Shopping view of the cart. <paramref name="lastLine"/> is the line just scanned or changed (falls back to the
-    /// last line); only the newest <paramref name="maxLines"/> lines are listed, newest last.
+    /// last line); only the newest <paramref name="maxLines"/> lines are listed, newest last. The screen shows as many
+    /// of them as fit its size.
     /// </summary>
-    public static CustomerDisplayState FromCart(PosCart cart, string storeName, PosCartLine? lastLine = null, int maxLines = 8)
+    public static CustomerDisplayState FromCart(PosCart cart, string storeName, PosCartLine? lastLine = null, int maxLines = 40)
     {
         ArgumentNullException.ThrowIfNull(cart);
         if (cart.IsEmpty)
@@ -59,8 +63,9 @@ public sealed record CustomerDisplayState(
         }
 
         var last = lastLine is not null && cart.Lines.Contains(lastLine) ? lastLine : cart.Lines[^1];
+        var earlier = Math.Max(0, cart.Lines.Count - Math.Max(1, maxLines));
         var lines = cart.Lines
-            .Skip(Math.Max(0, cart.Lines.Count - Math.Max(1, maxLines)))
+            .Skip(earlier)
             .Select(l => new CustomerDisplayLine(l.Name, $"{FormatQuantity(l.Quantity)} × {Vnd.Format(l.UnitPrice)}", Vnd.Format(l.NetAmount)))
             .ToList();
 
@@ -75,7 +80,7 @@ public sealed record CustomerDisplayState(
 
         return new CustomerDisplayState(
             CustomerDisplayMode.Shopping,
-            storeName,
+            string.IsNullOrWhiteSpace(storeName) ? "Xin chào quý khách!" : storeName.Trim(),
             last.Name,
             $"{FormatQuantity(last.Quantity)} {last.Unit} × {Vnd.Format(last.UnitPrice)} = {Vnd.Format(last.NetAmount)}",
             lines,
@@ -84,12 +89,30 @@ public sealed record CustomerDisplayState(
             member,
             "Tổng tiền thanh toán",
             cart.Total,
-            null);
+            null)
+        {
+            EarlierLines = earlier,
+        };
     }
 
-    /// <summary>After checkout: what was paid and the change to hand back.</summary>
+    /// <summary>
+    /// After checkout: what was paid and the change to hand back. <see cref="Lines"/> holds the payment summary
+    /// (tổng tiền, khách đưa, tiền thừa, điểm) for the list area of the screen.
+    /// </summary>
     public static CustomerDisplayState ThankYou(string storeName, decimal total, decimal paid, decimal change, int? pointsEarned = null)
     {
+        var summary = new List<CustomerDisplayLine> { new("Tổng tiền", string.Empty, Vnd.Format(total)) };
+        if (change > 0)
+        {
+            summary.Add(new CustomerDisplayLine("Khách đưa", string.Empty, Vnd.Format(paid)));
+            summary.Add(new CustomerDisplayLine("Tiền thừa", string.Empty, Vnd.Format(change)));
+        }
+
+        if (pointsEarned is > 0)
+        {
+            summary.Add(new CustomerDisplayLine("Điểm tích lũy", string.Empty, $"+{pointsEarned:#,0} điểm"));
+        }
+
         var footer = change > 0
             ? $"Khách đưa {Vnd.Format(paid)} · Tiền thừa {Vnd.Format(change)}"
             : $"Đã thanh toán {Vnd.Format(total)}";
@@ -103,7 +126,7 @@ public sealed record CustomerDisplayState(
             "Cảm ơn quý khách – hẹn gặp lại!",
             null,
             null,
-            Array.Empty<CustomerDisplayLine>(),
+            summary,
             string.Empty,
             null,
             null,

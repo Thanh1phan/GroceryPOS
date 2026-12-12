@@ -298,7 +298,18 @@ public class CustomerDisplayStateTests
         var state = CustomerDisplayState.FromCart(cart, "Tạp hóa", maxLines: 3);
 
         Assert.Equal(["SP 8", "SP 9", "SP 10"], state.Lines.Select(l => l.Name));
+        Assert.Equal(7, state.EarlierLines);
         Assert.Equal("SP 10", state.LastItemName);
+    }
+
+    [Fact]
+    public void A_blank_store_name_still_gives_the_header_a_greeting()
+    {
+        var cart = new PosCart();
+        cart.Add(Milk);
+
+        Assert.Equal("Xin chào quý khách!", CustomerDisplayState.FromCart(cart, "  ").Headline);
+        Assert.Equal(0, CustomerDisplayState.FromCart(cart, "Tạp hóa").EarlierLines);
     }
 
     [Fact]
@@ -308,10 +319,13 @@ public class CustomerDisplayStateTests
         Assert.Equal(CustomerDisplayMode.ThankYou, withChange.Mode);
         Assert.Equal(13_000m, withChange.Amount);
         Assert.Equal("Khách đưa 100.000 ₫ · Tiền thừa 13.000 ₫ · +8 điểm", withChange.FooterText);
+        Assert.Equal(["Tổng tiền", "Khách đưa", "Tiền thừa", "Điểm tích lũy"], withChange.Lines.Select(l => l.Name));
+        Assert.Equal(["87.000 ₫", "100.000 ₫", "13.000 ₫", "+8 điểm"], withChange.Lines.Select(l => l.Amount));
 
         var exact = CustomerDisplayState.ThankYou("Tạp hóa", 87_000, 87_000, 0);
         Assert.Equal("Đã thanh toán", exact.AmountCaption);
         Assert.Equal(87_000m, exact.Amount);
+        Assert.Equal(["Tổng tiền"], exact.Lines.Select(l => l.Name));
     }
 }
 
