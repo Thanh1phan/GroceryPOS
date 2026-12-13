@@ -311,8 +311,9 @@ public sealed class ShiftService : IShiftService
             VoidTotal: voids.Sum(s => s.Total),
             VoidCash: voids.Sum(DrawerCash),
             ReturnCount: returns.Count,
-            CashRefunds: returns.Where(r => r.RefundMethod == PaymentMethod.Cash).Sum(r => r.RefundTotal),
-            TransferRefunds: returns.Where(r => r.RefundMethod != PaymentMethod.Cash).Sum(r => r.RefundTotal));
+            // Only money actually handed back counts; the part of a refund set against customer debt never left the drawer.
+            CashRefunds: returns.Where(r => r.RefundMethod == PaymentMethod.Cash).Sum(r => r.MoneyRefunded),
+            TransferRefunds: returns.Where(r => r.RefundMethod != PaymentMethod.Cash).Sum(r => r.MoneyRefunded));
     }
 
     /// <summary>Cash a sale left in the drawer: cash received minus change (change is always given in cash).</summary>

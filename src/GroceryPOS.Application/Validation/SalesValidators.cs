@@ -29,7 +29,13 @@ public sealed class CheckoutRequestValidator : AbstractValidator<CheckoutRequest
             line.RuleFor(l => l.Discount!).SetValidator(new DiscountInputValidator()).When(l => l.Discount is not null);
         });
 
-        RuleFor(r => r.Payments).NotEmpty().WithMessage(SaleErrors.NoPayment.Message);
+        RuleFor(r => r.Payments).NotEmpty().WithMessage(SaleErrors.NoPayment.Message).When(r => r.OnAccountAmount <= 0);
+        RuleFor(r => r.OnAccountAmount)
+            .GreaterThanOrEqualTo(0).WithMessage("Số tiền ghi nợ không được âm.")
+            .Must(a => a == decimal.Round(a)).WithMessage("Số tiền ghi nợ phải là số nguyên đồng.");
+        RuleFor(r => r.CustomerId)
+            .NotNull().WithMessage("Vui lòng chọn khách hàng để ghi nợ.")
+            .When(r => r.OnAccountAmount > 0);
         RuleForEach(r => r.Payments).ChildRules(payment =>
         {
             payment.RuleFor(p => p.Method).IsInEnum().WithMessage("Hình thức thanh toán không hợp lệ.");

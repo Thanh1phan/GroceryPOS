@@ -66,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<IProductImportExportAppService, ProductImportExportService>();
         services.AddScoped<ISupplierService, SupplierService>();
         services.AddScoped<ICustomerService, CustomerService>();
+        services.AddScoped<ICustomerDebtService, CustomerDebtService>();
         services.AddScoped<IUserManagementService, UserManagementService>();
         services.AddScoped<IRoleService, RoleService>();
         services.AddScoped<ISettingsService, SettingsService>();

@@ -104,8 +104,25 @@ public static class ReturnSlipFormatter
         // ---- Totals -------------------------------------------------------------------------------
         Add(new string('-', columns));
         Add($"Số lượng trả: {Quantity(slip.Lines.Sum(l => l.Quantity))}");
-        AddPair("TỔNG TIỀN HOÀN", Vnd.Format(slip.RefundTotal), ReceiptLineStyle.Bold);
-        AddPair("Hình thức hoàn:", SaleLabels.Of(slip.RefundMethod));
+        if (slip.DebtOffset > 0)
+        {
+            AddPair("Giá trị hàng trả:", Vnd.Format(slip.RefundTotal));
+            AddPair("Trừ vào công nợ:", Vnd.Format(slip.DebtOffset));
+            AddPair("TIỀN HOÀN KHÁCH", Vnd.Format(slip.MoneyRefunded), ReceiptLineStyle.Bold);
+            if (slip.CustomerDebtBalance is { } debt)
+            {
+                AddPair("Công nợ còn lại:", Vnd.Format(debt));
+            }
+        }
+        else
+        {
+            AddPair("TỔNG TIỀN HOÀN", Vnd.Format(slip.RefundTotal), ReceiptLineStyle.Bold);
+        }
+
+        if (slip.MoneyRefunded > 0)
+        {
+            AddPair("Hình thức hoàn:", SaleLabels.Of(slip.RefundMethod));
+        }
         if (slip.SaleFullyReturned)
         {
             AddCentered("(hóa đơn đã được trả hết)");

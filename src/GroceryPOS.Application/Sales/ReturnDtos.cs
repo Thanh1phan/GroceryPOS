@@ -73,7 +73,13 @@ public sealed record ReturnReceipt(
     decimal WrittenOffCost,
     IReadOnlyList<ReturnedLineDto> Lines,
     string Reason,
-    string? CustomerName);
+    string? CustomerName,
+    decimal DebtOffset = 0,
+    decimal? CustomerDebtBalance = null)
+{
+    /// <summary>Money handed back in <see cref="RefundMethod"/>: the refund less what was set against the customer's debt.</summary>
+    public decimal MoneyRefunded => RefundTotal - DebtOffset;
+}
 
 /// <summary>Return history entry for an invoice.</summary>
 public sealed record SaleReturnSummaryDto(

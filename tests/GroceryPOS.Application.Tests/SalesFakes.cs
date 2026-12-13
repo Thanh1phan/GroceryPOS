@@ -204,6 +204,46 @@ internal sealed class InMemoryShiftRepository : InMemoryRepository<Shift>, IShif
             .ToList());
 }
 
+internal sealed class InMemoryCustomerPaymentRepository : InMemoryRepository<CustomerPayment>, ICustomerPaymentRepository
+{
+    public Task<string?> GetLastCodeWithPrefixAsync(string prefix, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Select(p => p.Code).Where(c => c.StartsWith(prefix, StringComparison.Ordinal))
+            .OrderByDescending(c => c, StringComparer.Ordinal).FirstOrDefault());
+
+    public Task<IReadOnlyList<CustomerPayment>> SearchAsync(CustomerDebtFilter filter, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<CustomerPayment>>(Items
+            .Where(p => (filter.From is null || p.PaidAt >= filter.From)
+                && (filter.To is null || p.PaidAt < filter.To)
+                && (filter.CustomerId is null || p.CustomerId == filter.CustomerId))
+            .OrderByDescending(p => p.PaidAt)
+            .ToList());
+}
+
+internal sealed class InMemoryCustomerDebtJournal : InMemoryRepository<CustomerDebtTransaction>, ICustomerDebtTransactionRepository
+{
+    public Task<IReadOnlyList<CustomerDebtTransaction>> ListAsync(int customerId, CustomerDebtFilter filter, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<CustomerDebtTransaction>>(Items
+            .Where(t => t.CustomerId == customerId
+                && (filter.From is null || t.OccurredAt >= filter.From)
+                && (filter.To is null || t.OccurredAt < filter.To))
+            .OrderBy(t => t.OccurredAt)
+            .ThenBy(t => t.Id)
+            .ToList());
+
+    public Task<CustomerDebtTransaction?> GetLastBeforeAsync(int customerId, DateTimeOffset before, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items
+            .Where(t => t.CustomerId == customerId && t.OccurredAt < before)
+            .OrderByDescending(t => t.OccurredAt)
+            .ThenByDescending(t => t.Id)
+            .FirstOrDefault());
+
+    public Task<IReadOnlyDictionary<int, DateTimeOffset>> GetLastActivityAsync(IReadOnlyCollection<int> customerIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<int, DateTimeOffset>>(Items
+            .Where(t => customerIds.Contains(t.CustomerId))
+            .GroupBy(t => t.CustomerId)
+            .ToDictionary(g => g.Key, g => g.Max(t => t.OccurredAt)));
+}
+
 internal static class EntityTestExtensions
 {
     /// <summary>Simulates a persisted entity by setting its identity (normally assigned by the database).</summary>

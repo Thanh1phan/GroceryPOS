@@ -65,6 +65,10 @@ public static class AuditActions
     public const string CustomerCreated = "customer.created";
     public const string CustomerUpdated = "customer.updated";
     public const string CustomerStatusChanged = "customer.status_changed";
+    public const string CustomerCreditLimitChanged = "customer.credit_limit_changed";
+    public const string CustomerDebtCollected = "customer.debt_collected";
+    public const string CustomerPaymentCancelled = "customer.payment_cancelled";
+    public const string CustomerDebtAdjusted = "customer.debt_adjusted";
     public const string StockAdjusted = "inventory.adjusted";
     public const string StockCounted = "inventory.counted";
     public const string GoodsReceived = "purchase.received";

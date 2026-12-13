@@ -61,6 +61,17 @@ public sealed class Sale : AuditableEntity
     /// <summary>True once redeemed points were given back because the whole invoice was returned.</summary>
     public bool RedeemedPointsRestored { get; private set; }
 
+    /// <summary>Ghi nợ: part of <see cref="Total"/> put on the customer's account instead of paid.</summary>
+    public decimal OnAccountAmount { get; private set; }
+
+    /// <summary>Part of <see cref="OnAccountAmount"/> already settled by refunds of customer returns.</summary>
+    public decimal OnAccountReturned { get; private set; }
+
+    /// <summary>On-account part of this invoice that returns can still be set against.</summary>
+    public decimal OnAccountOutstanding => OnAccountAmount - OnAccountReturned;
+
+    public bool IsOnAccount => OnAccountAmount > 0;
+
     public IReadOnlyList<SaleLine> Lines => _lines;
     public IReadOnlyList<Payment> Payments => _payments;
 
@@ -88,11 +99,11 @@ public sealed class Sale : AuditableEntity
     public decimal CashPaid => _payments.Where(p => p.Method == PaymentMethod.Cash).Sum(p => p.Amount);
     public decimal NonCashPaid => AmountPaid - CashPaid;
 
-    /// <summary>Amount still owed (0 when fully paid).</summary>
-    public decimal AmountDue => Math.Max(0, Total - AmountPaid);
+    /// <summary>Amount still to be paid or put on account (0 when settled).</summary>
+    public decimal AmountDue => Math.Max(0, Total - AmountPaid - OnAccountAmount);
 
-    /// <summary>Tiền thừa trả khách – change is only ever given back in cash.</summary>
-    public decimal ChangeDue => Math.Max(0, AmountPaid - Total);
+    /// <summary>Tiền thừa trả khách – change is only ever given back in cash (never on a sale on account).</summary>
+    public decimal ChangeDue => Math.Max(0, AmountPaid + OnAccountAmount - Total);
 
     /// <summary>Total refunded through customer returns.</summary>
     public decimal RefundedTotal => _lines.Sum(l => l.RefundedAmount);
@@ -181,6 +192,7 @@ public sealed class Sale : AuditableEntity
         if (CustomerId != customer.Id)
         {
             ClearPointsRedemption();
+            OnAccountAmount = 0;
         }
 
         Customer = customer;
@@ -191,6 +203,7 @@ public sealed class Sale : AuditableEntity
     {
         EnsureDraft();
         ClearPointsRedemption();
+        OnAccountAmount = 0;
         Customer = null;
         CustomerId = null;
     }
@@ -247,6 +260,26 @@ public sealed class Sale : AuditableEntity
         return payment;
     }
 
+    /// <summary>
+    /// Puts <paramref name="amount"/> of the total on the attached customer's account (bán ghi nợ); 0 removes it.
+    /// The credit limit is checked by the application layer against the customer's current debt.
+    /// </summary>
+    public void ChargeToAccount(decimal amount)
+    {
+        EnsureDraft();
+        if (amount < 0 || amount != Money.Round(amount))
+        {
+            throw new DomainException("sale.on_account", "Số tiền ghi nợ phải là số nguyên đồng, không âm.");
+        }
+
+        if (amount > 0 && CustomerId is null)
+        {
+            throw new DomainException("sale.on_account", "Vui lòng chọn khách hàng trước khi ghi nợ.");
+        }
+
+        OnAccountAmount = amount;
+    }
+
     public void ClearPayments()
     {
         EnsureDraft();
@@ -268,7 +301,27 @@ public sealed class Sale : AuditableEntity
             throw new DomainException("sale.points", "Giá trị điểm đổi vượt quá số tiền hóa đơn. Vui lòng đổi lại điểm.");
         }
 
-        if (AmountPaid < Total)
+        if (OnAccountAmount > 0)
+        {
+            if (CustomerId is null)
+            {
+                throw new DomainException("sale.on_account", "Vui lòng chọn khách hàng trước khi ghi nợ.");
+            }
+
+            if (OnAccountAmount > Total)
+            {
+                throw new DomainException("sale.on_account", $"Số tiền ghi nợ vượt quá tổng hóa đơn ({Money.Format(Total)}).");
+            }
+
+            if (AmountPaid + OnAccountAmount > Total)
+            {
+                throw new DomainException(
+                    "sale.on_account",
+                    $"Hóa đơn ghi nợ không trả tiền thừa: khách trả {Money.Format(AmountPaid)} + ghi nợ {Money.Format(OnAccountAmount)} phải bằng {Money.Format(Total)}.");
+            }
+        }
+
+        if (AmountPaid + OnAccountAmount < Total)
         {
             throw new DomainException("sale.unpaid", $"Khách còn thiếu {AmountDue:#,0} ₫.");
         }
@@ -357,6 +410,17 @@ public sealed class Sale : AuditableEntity
         }
 
         return (refunds, reversed, restored);
+    }
+
+    /// <summary>
+    /// Sets up to <paramref name="maxAmount"/> of a return's refund against the unpaid on-account part of this invoice;
+    /// returns the amount applied.
+    /// </summary>
+    internal decimal RegisterDebtOffset(decimal maxAmount)
+    {
+        var applied = Math.Max(0, Math.Min(maxAmount, OnAccountOutstanding));
+        OnAccountReturned += applied;
+        return applied;
     }
 
     /// <summary>VAT summary per rate for the receipt and the VAT report.</summary>

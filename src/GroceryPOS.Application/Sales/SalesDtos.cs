@@ -23,14 +23,19 @@ public sealed record CheckoutLine(int ProductId, decimal Quantity, DiscountInput
 
 public sealed record PaymentInput(PaymentMethod Method, decimal Amount, string? Reference = null);
 
-/// <summary>Everything the POS screen sends when the cashier presses "Thanh toán".</summary>
+/// <summary>
+/// Everything the POS screen sends when the cashier presses "Thanh toán". <paramref name="OnAccountAmount"/> is the part
+/// of the total put on the customer's account (bán ghi nợ, needs <c>sales.credit</c> and a customer with enough credit
+/// left); payments plus that amount must then equal the total exactly.
+/// </summary>
 public sealed record CheckoutRequest(
     IReadOnlyList<CheckoutLine> Lines,
     IReadOnlyList<PaymentInput> Payments,
     int? CustomerId = null,
     DiscountInput? InvoiceDiscount = null,
     int PointsToRedeem = 0,
-    string? Note = null)
+    string? Note = null,
+    decimal OnAccountAmount = 0)
 {
     public bool HasDiscounts =>
         (InvoiceDiscount is { IsNone: false }) || Lines.Any(l => l.Discount is { IsNone: false });
@@ -52,7 +57,9 @@ public sealed record CheckoutReceipt(
     int PointsEarned,
     int PointsRedeemed,
     int? CustomerPointsBalance,
-    IReadOnlyList<LowStockAlert> LowStockAlerts);
+    IReadOnlyList<LowStockAlert> LowStockAlerts,
+    decimal OnAccountAmount = 0,
+    decimal? CustomerDebtBalance = null);
 
 /// <summary>Compact product info for the POS quick search / barcode scan.</summary>
 public sealed record PosProductDto(

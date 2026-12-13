@@ -61,8 +61,14 @@ public sealed class SaleReturn : AuditableEntity
 
     public IReadOnlyList<SaleReturnLine> Lines => _lines;
 
-    /// <summary>Money handed back to the customer (VND).</summary>
+    /// <summary>Value refunded for the returned goods (VND): money handed back plus <see cref="DebtOffset"/>.</summary>
     public decimal RefundTotal => _lines.Sum(l => l.RefundAmount);
+
+    /// <summary>Part of the refund set against the invoice's unpaid on-account amount (trừ vào công nợ) instead of paid out.</summary>
+    public decimal DebtOffset { get; private set; }
+
+    /// <summary>Money actually handed back to the customer in <see cref="RefundMethod"/>.</summary>
+    public decimal MoneyRefunded => RefundTotal - DebtOffset;
 
     public decimal VatTotal => _lines.Sum(l => l.VatAmount);
 
@@ -79,7 +85,8 @@ public sealed class SaleReturn : AuditableEntity
         DateTimeOffset returnedAt,
         string reason,
         PaymentMethod refundMethod,
-        IReadOnlyList<ReturnItem> items)
+        IReadOnlyList<ReturnItem> items,
+        decimal maxDebtOffset = 0)
     {
         ArgumentNullException.ThrowIfNull(sale);
         ArgumentNullException.ThrowIfNull(items);
@@ -91,6 +98,13 @@ public sealed class SaleReturn : AuditableEntity
         for (var i = 0; i < items.Count; i++)
         {
             result._lines.Add(new SaleReturnLine(items[i].Line, items[i].Quantity, refunds[i], items[i].Restock));
+        }
+
+        // An invoice sold on account is refunded first by cancelling what is still owed on it (capped by the
+        // customer's current debt, passed in as maxDebtOffset); only the rest is handed back as money.
+        if (maxDebtOffset > 0)
+        {
+            result.DebtOffset = sale.RegisterDebtOffset(Math.Min(maxDebtOffset, result.RefundTotal));
         }
 
         result.PointsReversed = reversed;

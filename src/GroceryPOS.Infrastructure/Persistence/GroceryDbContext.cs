@@ -32,6 +32,8 @@ public class GroceryDbContext : DbContext, IUnitOfWork
     public DbSet<PriceHistory> PriceHistories => Set<PriceHistory>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();
+    public DbSet<CustomerPayment> CustomerPayments => Set<CustomerPayment>();
+    public DbSet<CustomerDebtTransaction> CustomerDebtTransactions => Set<CustomerDebtTransaction>();
     public DbSet<Sale> Sales => Set<Sale>();
     public DbSet<SaleReturn> SaleReturns => Set<SaleReturn>();
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();

@@ -7,6 +7,7 @@ using GroceryPOS.Domain.Auditing;
 using GroceryPOS.Domain.Common;
 using GroceryPOS.Domain.Identity;
 using GroceryPOS.Domain.Inventory;
+using GroceryPOS.Domain.Partners;
 using GroceryPOS.Domain.Sales;
 
 namespace GroceryPOS.Application.Sales;
@@ -40,7 +41,11 @@ public sealed class ReturnService : IReturnService
     private readonly TimeProvider _clock;
     private readonly SalesOptions _options;
     private readonly IShiftRepository? _shifts;
+    private readonly ICustomerDebtTransactionRepository? _debts;
 
+    /// <param name="debts">
+    /// When given, the refund of an invoice sold on account first cancels what the customer still owes on it.
+    /// </param>
     public ReturnService(
         ISaleRepository sales,
         ISaleReturnRepository returns,
@@ -52,10 +57,12 @@ public sealed class ReturnService : IReturnService
         IAuditService audit,
         TimeProvider clock,
         SalesOptions? options = null,
-        IShiftRepository? shifts = null)
+        IShiftRepository? shifts = null,
+        ICustomerDebtTransactionRepository? debts = null)
     {
         _sales = sales;
         _returns = returns;
+        _debts = debts;
         _products = products;
         _movements = movements;
         _customers = customers;
@@ -160,13 +167,6 @@ public sealed class ReturnService : IReturnService
             return ReturnErrors.WindowExpired(_options.ReturnWindowDays);
         }
 
-        // Cash comes out of the drawer, so it must land in an open shift's count (like checkout).
-        if (request.RefundMethod == PaymentMethod.Cash && _options.RequireOpenShift && _shifts is not null
-            && await _shifts.GetOpenByUserAsync(session.UserId, cancellationToken) is null)
-        {
-            return ReturnErrors.NoOpenShiftForCashRefund;
-        }
-
         var returnItems = new List<ReturnItem>(items.Count);
         foreach (var item in items)
         {
@@ -179,13 +179,31 @@ public sealed class ReturnService : IReturnService
             returnItems.Add(new ReturnItem(line, item.Quantity, item.Restock));
         }
 
+        var customer = sale.CustomerId is { } customerId
+            ? await _customers.GetByIdAsync(customerId, cancellationToken)
+            : null;
+
+        // A sale on account is refunded first against what the customer still owes on it (never more than the debt).
+        var maxDebtOffset = _debts is not null && sale.OnAccountOutstanding > 0 && customer is not null
+            ? Math.Min(customer.DebtBalance, sale.OnAccountOutstanding)
+            : 0m;
+
+        // Cash comes out of the drawer, so it must land in an open shift's count (like checkout).
+        var estimatedMoneyRefund = returnItems.Sum(i => i.Line.RefundFor(i.Quantity)) - maxDebtOffset;
+        if (request.RefundMethod == PaymentMethod.Cash && estimatedMoneyRefund > 0 && _options.RequireOpenShift && _shifts is not null
+            && await _shifts.GetOpenByUserAsync(session.UserId, cancellationToken) is null)
+        {
+            return ReturnErrors.NoOpenShiftForCashRefund;
+        }
+
         var now = _clock.GetUtcNow();
         var code = await NextCodeAsync(now, cancellationToken);
         SaleReturn saleReturn;
         try
         {
             // Validates everything before the sale is changed; a rejected return leaves the sale untouched.
-            saleReturn = SaleReturn.Create(code, sale, session.UserId, now, request.Reason, request.RefundMethod, returnItems);
+            saleReturn = SaleReturn.Create(
+                code, sale, session.UserId, now, request.Reason, request.RefundMethod, returnItems, maxDebtOffset);
         }
         catch (DomainException ex)
         {
@@ -217,12 +235,24 @@ public sealed class ReturnService : IReturnService
 
         int? pointsBalance = null;
         string? customerName = null;
-        if (sale.CustomerId is { } customerId
-            && await _customers.GetByIdAsync(customerId, cancellationToken) is { } customer)
+        decimal? debtBalance = null;
+        if (customer is not null)
         {
             customer.ReverseSale(saleReturn.RefundTotal, saleReturn.PointsReversed, saleReturn.PointsRestored);
             pointsBalance = customer.LoyaltyPoints;
             customerName = customer.Name;
+            if (saleReturn.DebtOffset > 0
+                && CustomerDebtTransaction.Reverse(
+                    customer, CustomerDebtKind.SaleReturn, saleReturn.DebtOffset, now, session.UserId, saleReturn.Code,
+                    $"Trả hàng HĐ {sale.Code}") is { } offset)
+            {
+                _debts!.Add(offset);
+            }
+
+            if (sale.IsOnAccount)
+            {
+                debtBalance = customer.DebtBalance;
+            }
         }
 
         _returns.Add(saleReturn);
@@ -245,7 +275,9 @@ public sealed class ReturnService : IReturnService
                 .Select(l => new ReturnedLineDto(l.ProductCode, l.ProductName, l.Unit, l.Quantity, l.RefundAmount, l.Restock))
                 .ToList(),
             saleReturn.Reason,
-            customerName);
+            customerName,
+            saleReturn.DebtOffset,
+            debtBalance);
     }
 
     public async Task<Result<IReadOnlyList<SaleReturnSummaryDto>>> ListBySaleAsync(int saleId, CancellationToken cancellationToken = default)
@@ -296,9 +328,12 @@ public sealed class ReturnService : IReturnService
         return DailyCode.Next(prefix, last);
     }
 
-    private static string Describe(SaleReturn saleReturn) =>
-        string.Create(
+    private static string Describe(SaleReturn saleReturn)
+    {
+        var debt = saleReturn.DebtOffset > 0 ? $", trừ công nợ {Vnd.Format(saleReturn.DebtOffset)}" : string.Empty;
+        return string.Create(
             CultureInfo.InvariantCulture,
-            $"Trả hàng HĐ {saleReturn.SaleCode}: hoàn {Vnd.Format(saleReturn.RefundTotal)} ({SaleLabels.Of(saleReturn.RefundMethod)}), " +
+            $"Trả hàng HĐ {saleReturn.SaleCode}: hoàn {Vnd.Format(saleReturn.MoneyRefunded)} ({SaleLabels.Of(saleReturn.RefundMethod)}){debt}, " +
             $"{saleReturn.Lines.Count} dòng, hủy hàng {Vnd.Format(saleReturn.WrittenOffCost)} – Lý do: {saleReturn.Reason}");
+    }
 }

@@ -39,7 +39,9 @@ public sealed class CheckoutService : ICheckoutService
     private readonly TimeProvider _clock;
     private readonly SalesOptions _options;
     private readonly IShiftRepository? _shifts;
+    private readonly ICustomerDebtTransactionRepository? _debts;
 
+    /// <param name="debts">Customer debt journal; needed to sell on account (bán ghi nợ) and to void such sales.</param>
     /// <param name="shifts">
     /// When given and <see cref="SalesOptions.RequireOpenShift"/> is on, the cashier needs an open shift to check out.
     /// </param>
@@ -54,9 +56,11 @@ public sealed class CheckoutService : ICheckoutService
         IAuditService audit,
         TimeProvider clock,
         SalesOptions? options = null,
-        IShiftRepository? shifts = null)
+        IShiftRepository? shifts = null,
+        ICustomerDebtTransactionRepository? debts = null)
     {
         _sales = sales;
+        _debts = debts;
         _products = products;
         _movements = movements;
         _customers = customers;
@@ -93,7 +97,20 @@ public sealed class CheckoutService : ICheckoutService
             return SaleErrors.EmptyCart;
         }
 
-        if (request.Payments.Count == 0)
+        if (request.OnAccountAmount > 0)
+        {
+            if (!_currentUser.HasPermission(Permissions.SalesOnCredit))
+            {
+                return SaleErrors.OnAccountNotAllowed;
+            }
+
+            if (_debts is null)
+            {
+                return SaleErrors.OnAccountUnavailable;
+            }
+        }
+
+        if (request.Payments.Count == 0 && request.OnAccountAmount <= 0)
         {
             return SaleErrors.NoPayment;
         }
@@ -128,6 +145,11 @@ public sealed class CheckoutService : ICheckoutService
             sale = await BuildSaleAsync(request, products, customer, session.UserId, now, cancellationToken);
             EnsureStockAvailable(sale, products);
             sale.Complete(now, _options.Loyalty);
+            if (sale.IsOnAccount)
+            {
+                // Checked against the debt as stored now, before anything is changed.
+                customer!.EnsureCanCharge(sale.OnAccountAmount);
+            }
         }
         catch (DomainException ex)
         {
@@ -149,6 +171,10 @@ public sealed class CheckoutService : ICheckoutService
             }
 
             customer.RecordPurchase(sale.Total, _options.Loyalty);
+            if (sale.IsOnAccount)
+            {
+                _debts!.Add(CustomerDebtTransaction.Charge(customer, sale.OnAccountAmount, now, session.UserId, sale.Code));
+            }
         }
 
         _sales.Add(sale);
@@ -173,7 +199,9 @@ public sealed class CheckoutService : ICheckoutService
             sale.PointsEarned,
             sale.PointsRedeemed,
             customer?.LoyaltyPoints,
-            lowStock);
+            lowStock,
+            sale.OnAccountAmount,
+            sale.IsOnAccount ? customer!.DebtBalance : null);
     }
 
     public async Task<Result> VoidAsync(int saleId, string reason, CancellationToken cancellationToken = default)
@@ -216,13 +244,31 @@ public sealed class CheckoutService : ICheckoutService
             }
         }
 
+        var debtNote = string.Empty;
         if (sale.CustomerId is { } customerId
             && await _customers.GetByIdAsync(customerId, cancellationToken) is { } customer)
         {
             customer.ReverseSale(sale.Total, sale.PointsEarned, sale.PointsRedeemed);
+            if (sale.OnAccountOutstanding > 0 && _debts is not null)
+            {
+                var reversed = CustomerDebtTransaction.Reverse(
+                    customer, CustomerDebtKind.SaleVoid, sale.OnAccountOutstanding, now, session.UserId, sale.Code, sale.VoidReason);
+                if (reversed is not null)
+                {
+                    _debts.Add(reversed);
+                }
+
+                var removed = -(reversed?.Amount ?? 0);
+                debtNote = $", trừ công nợ {Vnd.Format(removed)}";
+                if (removed < sale.OnAccountOutstanding)
+                {
+                    // The customer had already paid part of this invoice's debt: that money is owed back to them.
+                    debtNote += $" (khách đã trả trước {Vnd.Format(sale.OnAccountOutstanding - removed)} – cần hoàn lại cho khách)";
+                }
+            }
         }
 
-        _audit.Record(AuditActions.SaleVoided, nameof(Sale), sale.Code, $"{DescribeSale(sale)} – Lý do: {sale.VoidReason}");
+        _audit.Record(AuditActions.SaleVoided, nameof(Sale), sale.Code, $"{DescribeSale(sale)}{debtNote} – Lý do: {sale.VoidReason}");
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Success();
     }
@@ -272,6 +318,11 @@ public sealed class CheckoutService : ICheckoutService
             sale.AddPayment(payment.Method, payment.Amount, payment.Reference);
         }
 
+        if (request.OnAccountAmount != 0)
+        {
+            sale.ChargeToAccount(request.OnAccountAmount);
+        }
+
         return sale;
     }
 
@@ -300,5 +351,6 @@ public sealed class CheckoutService : ICheckoutService
     private static string DescribeSale(Sale sale) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"Tổng {Vnd.Format(sale.Total)}, {sale.Lines.Count} dòng, giảm {Vnd.Format(sale.TotalDiscount)}");
+            $"Tổng {Vnd.Format(sale.Total)}, {sale.Lines.Count} dòng, giảm {Vnd.Format(sale.TotalDiscount)}")
+        + (sale.IsOnAccount ? $", ghi nợ {Vnd.Format(sale.OnAccountAmount)}" : string.Empty);
 }

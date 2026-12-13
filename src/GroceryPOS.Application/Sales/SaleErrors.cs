@@ -22,6 +22,10 @@ public static class SaleErrors
     public static Error ProductNotFound(string input) => Error.NotFound($"Không tìm thấy sản phẩm \"{input}\".");
 
     /// <summary>Turns a broken domain rule into an expected failure for the UI.</summary>
+    public static readonly Error OnAccountNotAllowed = Error.Forbidden("Bạn không có quyền bán ghi nợ.");
+
+    public static readonly Error OnAccountUnavailable = Error.Conflict("Chức năng bán ghi nợ chưa sẵn sàng trên máy này.");
+
     public static Error From(DomainException exception) => new(exception.Code, exception.Message);
 }
 

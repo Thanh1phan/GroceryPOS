@@ -74,6 +74,20 @@ public sealed class ValidatorTests
         Assert.Contains("InvoiceDiscount.Value", negativeAmountDiscount.ToFieldErrors().Keys);
     }
 
+    [Fact]
+    public void Sale_fully_on_account_needs_no_payment_but_a_customer_and_a_whole_amount()
+    {
+        var onAccount = ValidCheckout() with { Payments = Array.Empty<PaymentInput>(), OnAccountAmount = 100_000, CustomerId = 7 };
+        Assert.True(new CheckoutRequestValidator().Validate(onAccount).IsValid);
+
+        var anonymous = new CheckoutRequestValidator().Validate(onAccount with { CustomerId = null });
+        Assert.Equal("Vui lòng chọn khách hàng để ghi nợ.", anonymous.ToError().Message);
+
+        var fields = new CheckoutRequestValidator().Validate(onAccount with { OnAccountAmount = 10.5m }).ToFieldErrors();
+        Assert.Contains("Số tiền ghi nợ phải là số nguyên đồng.", fields["OnAccountAmount"]);
+        Assert.Contains("Số tiền ghi nợ không được âm.", new CheckoutRequestValidator().Validate(ValidCheckout() with { OnAccountAmount = -1 }).ToFieldErrors()["OnAccountAmount"]);
+    }
+
     [Theory]
     [InlineData(StockAdjustmentReason.Expired, 3, "Lý do \"Hết hạn sử dụng\" chỉ dùng để giảm tồn kho.")]
     [InlineData(StockAdjustmentReason.Found, -3, "Lý do \"Phát hiện thừa\" chỉ dùng để tăng tồn kho.")]

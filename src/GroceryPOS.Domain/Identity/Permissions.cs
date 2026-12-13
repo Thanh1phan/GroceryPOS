@@ -20,10 +20,13 @@ public static class Permissions
     public const string SupplierPaymentsManage = "suppliers.pay";
     public const string CustomersView = "customers.view";
     public const string CustomersManage = "customers.manage";
+    public const string CustomerDebtCollect = "customers.collect";
+    public const string CustomerCreditManage = "customers.credit";
 
     public const string SalesCreate = "sales.create";
     public const string SalesDiscount = "sales.discount";
     public const string SalesVoid = "sales.void";
+    public const string SalesOnCredit = "sales.credit";
     public const string ReturnsCreate = "returns.create";
     public const string ShiftsManage = "shifts.manage";
     public const string ShiftsSupervise = "shifts.supervise";
@@ -51,9 +54,12 @@ public static class Permissions
         [SupplierPaymentsManage] = "Thanh toán công nợ nhà cung cấp",
         [CustomersView] = "Xem khách hàng",
         [CustomersManage] = "Quản lý khách hàng",
+        [CustomerDebtCollect] = "Thu nợ khách hàng",
+        [CustomerCreditManage] = "Hạn mức ghi nợ, điều chỉnh & hủy phiếu thu nợ KH",
         [SalesCreate] = "Bán hàng",
         [SalesDiscount] = "Giảm giá khi bán",
         [SalesVoid] = "Hủy hóa đơn",
+        [SalesOnCredit] = "Bán ghi nợ (ghi sổ)",
         [ReturnsCreate] = "Trả hàng",
         [ShiftsManage] = "Mở/đóng ca, két tiền",
         [ShiftsSupervise] = "Xem & kết ca của nhân viên khác",
@@ -73,8 +79,8 @@ public static class Permissions
     {
         new PermissionGroup("Hệ thống", new[] { DashboardView, UsersView, UsersManage, RolesManage, AuditLogView, SettingsManage, SystemBackup }),
         new PermissionGroup("Hàng hóa", new[] { CategoriesManage, ProductsView, ProductsManage, PricesChange }),
-        new PermissionGroup("Đối tác", new[] { CustomersView, CustomersManage, SuppliersManage, SupplierPaymentsManage }),
-        new PermissionGroup("Bán hàng", new[] { SalesCreate, SalesDiscount, SalesVoid, ReturnsCreate, ShiftsManage, ShiftsSupervise }),
+        new PermissionGroup("Đối tác", new[] { CustomersView, CustomersManage, CustomerDebtCollect, CustomerCreditManage, SuppliersManage, SupplierPaymentsManage }),
+        new PermissionGroup("Bán hàng", new[] { SalesCreate, SalesDiscount, SalesVoid, SalesOnCredit, ReturnsCreate, ShiftsManage, ShiftsSupervise }),
         new PermissionGroup("Kho & nhập hàng", new[] { PurchasesManage, InventoryView, InventoryAdjust }),
         new PermissionGroup("Báo cáo", new[] { ReportsView }),
     };
