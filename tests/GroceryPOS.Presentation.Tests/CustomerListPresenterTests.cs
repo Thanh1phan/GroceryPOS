@@ -13,6 +13,14 @@ public sealed class CustomerListPresenterTests
         public List<CustomerDto?> OpenedFor { get; } = new();
         public List<CustomerDto> HistoryFor { get; } = new();
         public int Reloads { get; private set; }
+        public List<CustomerCreditDto> CreditDialogs { get; } = new();
+        public CustomerCreditDto? CreditResult { get; set; }
+
+        public CustomerCreditDto? OpenCredit(CustomerCreditDto customer)
+        {
+            CreditDialogs.Add(customer);
+            return CreditResult;
+        }
 
         public bool OpenEditor(CustomerDto? customer)
         {
@@ -175,4 +183,46 @@ public sealed class CustomerListPresenterTests
         Assert.Empty(view.Successes);
         Assert.Equal(0, view.Reloads);
     }
+
+    [Fact]
+    public async Task Credit_dialog_opens_with_the_fresh_position_then_toasts_and_reloads()
+    {
+        using var host = new TestHost(Permissions.CustomersView, Permissions.CustomerCreditManage);
+        host.CustomerDebts.Credits[1] = CustomerDebtPresenterTests.Credit(1, "Nguyễn Văn An", 500_000, 120_000);
+        var presenter = host.Get<CustomerListPresenter>();
+        var view = new FakeListView { CreditResult = CustomerDebtPresenterTests.Credit(1, "Nguyễn Văn An", 1_000_000, 120_000) };
+        presenter.Attach(view);
+
+        Assert.True(presenter.CanManageCredit);
+        await presenter.EditCreditAsync(An);
+
+        Assert.Equal(120_000, view.CreditDialogs.Single().DebtBalance);
+        Assert.Equal("Nguyễn Văn An: hạn mức 1.000.000 ₫ · đang nợ 120.000 ₫ · còn được nợ 880.000 ₫.", view.Successes.Single());
+        Assert.Equal(1, view.Reloads);
+
+        view.CreditResult = null; // closed without saving
+        await presenter.EditCreditAsync(An);
+        Assert.Equal(1, view.Reloads);
+    }
+
+    [Fact]
+    public async Task Credit_dialog_needs_the_credit_permission()
+    {
+        var (host, presenter, view) = Create();
+        using var _ = host;
+
+        Assert.False(presenter.CanManageCredit);
+        await presenter.EditCreditAsync(An);
+
+        Assert.Equal(CustomerDebtErrors.CreditForbidden.Message, view.Warnings.Single());
+        Assert.Empty(view.CreditDialogs);
+    }
+
+    [Theory]
+    [InlineData(0, 0, "")]
+    [InlineData(500_000, 0, "0 ₫ / hạn mức 500.000 ₫")]
+    [InlineData(500_000, 120_000, "120.000 ₫")]
+    [InlineData(100_000, 120_000, "120.000 ₫ (vượt hạn mức)")]
+    public void Debt_column_text(decimal limit, decimal debt, string expected) =>
+        Assert.Equal(expected, (An with { CreditLimit = limit, DebtBalance = debt }).DebtText);
 }

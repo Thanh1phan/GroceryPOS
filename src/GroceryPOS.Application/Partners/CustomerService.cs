@@ -296,7 +296,7 @@ public sealed class CustomerService : ICustomerService
         string.Join(" | ", new[] { c.Name, c.Phone, c.Email, c.Address }.Select(v => v ?? "-"));
 
     internal static CustomerDto ToDto(Customer c) =>
-        new(c.Id, c.Code, c.Name, c.Phone, c.Email, c.Address, c.LoyaltyPoints, c.TotalSpent, c.IsActive);
+        new(c.Id, c.Code, c.Name, c.Phone, c.Email, c.Address, c.LoyaltyPoints, c.TotalSpent, c.IsActive, c.CreditLimit, c.DebtBalance);
 
     private Error? Authorize(string permission, string deniedMessage)
     {

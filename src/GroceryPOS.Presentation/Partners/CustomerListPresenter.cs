@@ -16,6 +16,9 @@ public interface ICustomerListView : IView
     /// <summary>Shows the (read-only) loyalty points history of <paramref name="customer"/>.</summary>
     void OpenLoyaltyHistory(CustomerDto customer);
 
+    /// <summary>Opens the "Hạn mức &amp; công nợ" dialog; the new credit position, or null when nothing was saved.</summary>
+    CustomerCreditDto? OpenCredit(CustomerCreditDto customer);
+
     /// <summary>Reloads the list (keeps the selection by key).</summary>
     Task ReloadAsync();
 }
@@ -34,7 +37,11 @@ public sealed class CustomerListPresenter : Presenter<ICustomerListView>
     {
         ArgumentNullException.ThrowIfNull(currentUser);
         CanManage = currentUser.HasPermission(Permissions.CustomersManage);
+        CanManageCredit = currentUser.HasPermission(Permissions.CustomerCreditManage);
     }
+
+    /// <summary>"Hạn mức &amp; công nợ" needs <c>customers.credit</c>.</summary>
+    public bool CanManageCredit { get; }
 
     /// <summary>Add, edit and deactivate need <c>customers.manage</c>; the loyalty history is open to anyone who reaches the screen.</summary>
     public bool CanManage { get; }
@@ -75,6 +82,43 @@ public sealed class CustomerListPresenter : Presenter<ICustomerListView>
     {
         ArgumentNullException.ThrowIfNull(customer);
         View.OpenLoyaltyHistory(customer);
+    }
+
+    /// <summary>
+    /// Hạn mức &amp; công nợ: re-reads the customer's credit (the list may be stale), opens the dialog, confirms with a
+    /// toast and reloads the list so the "Công nợ" column follows.
+    /// </summary>
+    public async Task EditCreditAsync(CustomerDto customer)
+    {
+        ArgumentNullException.ThrowIfNull(customer);
+        if (!CanManageCredit)
+        {
+            View.ShowWarning(CustomerDebtErrors.CreditForbidden.Message, Title);
+            return;
+        }
+
+        var fresh = await UseAsync<ICustomerDebtService, Result<CustomerCreditDto>>(s => s.GetCreditAsync(customer.Id));
+        if (!ViewAlive)
+        {
+            return;
+        }
+
+        if (fresh.IsFailure)
+        {
+            View.ShowWarning(fresh.Error.Message, Title);
+            return;
+        }
+
+        if (View.OpenCredit(fresh.Value) is not { } saved)
+        {
+            return;
+        }
+
+        View.ToastSuccess(CustomerDebtPresenter.CreditToast(saved), "Đã lưu hạn mức & công nợ");
+        if (ViewAlive)
+        {
+            await View.ReloadAsync();
+        }
     }
 
     /// <summary>Enter/double-click on a row: edit for managers, otherwise the loyalty history.</summary>

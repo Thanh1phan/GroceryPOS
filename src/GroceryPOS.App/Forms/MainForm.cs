@@ -1,6 +1,7 @@
 using GroceryPOS.Application.Abstractions;
 using GroceryPOS.Application.Authentication;
 using GroceryPOS.App.Forms.Inventory;
+using GroceryPOS.App.Forms.Partners;
 using GroceryPOS.App.Forms.Purchasing;
 using GroceryPOS.App.Forms.Reports;
 using GroceryPOS.App.Forms.Pos;
@@ -48,6 +49,7 @@ public sealed class MainForm : Form
         new NavSection("Đối tác", new[]
         {
             new NavItem("customers", "Khách hàng", Glyphs.People, new[] { Permissions.CustomersView }),
+            new NavItem("customer-debt", "Công nợ KH", Glyphs.Money, new[] { Permissions.CustomerDebtCollect, Permissions.CustomerCreditManage, Permissions.ReportsView }),
             new NavItem("suppliers", "Nhà cung cấp", Glyphs.People, new[] { Permissions.SuppliersManage, Permissions.PurchasesManage, Permissions.SupplierPaymentsManage }),
             new NavItem("supplier-debt", "Công nợ NCC", Glyphs.Money, new[] { Permissions.SupplierPaymentsManage, Permissions.PurchasesManage }),
         }),
@@ -207,6 +209,7 @@ public sealed class MainForm : Form
             "inventory" => new InventoryScreen(_services),
             "purchases" => new PurchaseScreen(_services),
             "customers" => new CustomerListScreen(_services),
+            "customer-debt" => new CustomerDebtScreen(_services),
             "suppliers" => new SupplierListScreen(_services),
             "supplier-debt" => new SupplierDebtScreen(_services),
             "users" => new UserListScreen(_services),

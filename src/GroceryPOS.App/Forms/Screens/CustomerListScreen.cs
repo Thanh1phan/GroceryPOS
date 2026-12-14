@@ -1,5 +1,6 @@
 using GroceryPOS.Application.Partners;
 using GroceryPOS.App.Forms.Dialogs;
+using GroceryPOS.App.Forms.Partners;
 using GroceryPOS.Presentation.Mvp;
 using GroceryPOS.Presentation.Partners;
 using GroceryPOS.UI.Controls.Forms;
@@ -30,11 +31,13 @@ internal sealed class CustomerListScreen : BaseListView<CustomerDto>, ICustomerL
         Grid.AddTextColumn(nameof(CustomerDto.Email), "Email", width: 180);
         Grid.AddNumberColumn(nameof(CustomerDto.LoyaltyPoints), "Điểm", width: 90);
         Grid.AddMoneyColumn(nameof(CustomerDto.TotalSpent), "Tổng chi tiêu", width: 140);
+        Grid.AddTextColumn(nameof(CustomerDto.DebtText), "Công nợ", width: 200);
         Grid.AddCheckColumn(nameof(CustomerDto.IsActive), "Hoạt động");
 
         AddCommand(new ListCommand<CustomerDto>("Thêm khách hàng") { Allowed = canManage }, _presenter.AddAsync, ButtonVariant.Primary, Glyphs.Add);
         AddCommand(new ListCommand<CustomerDto>("Sửa") { Allowed = canManage }, _presenter.EditAsync, iconGlyph: Glyphs.Edit);
         AddCommand(new ListCommand<CustomerDto>("Lịch sử điểm"), _presenter.ShowHistory, iconGlyph: Glyphs.History);
+        AddCommand(new ListCommand<CustomerDto>("Hạn mức & công nợ") { Allowed = _presenter.CanManageCredit }, _presenter.EditCreditAsync, iconGlyph: Glyphs.Money);
         AddCommand(
             new ListCommand<CustomerDto>("Ngừng hoạt động")
             {
@@ -67,6 +70,13 @@ internal sealed class CustomerListScreen : BaseListView<CustomerDto>, ICustomerL
     {
         using var dialog = new CustomerLoyaltyHistoryForm(_services.GetRequiredService<IServiceScopeFactory>(), customer);
         dialog.ShowDialog(this);
+    }
+
+    CustomerCreditDto? ICustomerListView.OpenCredit(CustomerCreditDto customer)
+    {
+        using var dialog = new CustomerCreditDialog(_services.GetRequiredService<CustomerCreditPresenter>().For(customer));
+        dialog.ShowDialog(this);
+        return dialog.Saved;
     }
 
     Task ICustomerListView.ReloadAsync() => RefreshDataAsync();

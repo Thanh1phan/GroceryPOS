@@ -33,6 +33,9 @@ public static class DependencyInjection
         services.AddTransient<SupplierEditPresenter>();
         services.AddTransient<CustomerListPresenter>();
         services.AddTransient<CustomerEditPresenter>();
+        services.AddTransient<CustomerDebtPresenter>();
+        services.AddTransient<CustomerCollectionPresenter>();
+        services.AddTransient<CustomerCreditPresenter>();
         services.AddTransient<UserListPresenter>();
         services.AddTransient<UserEditPresenter>();
         services.AddTransient<ResetPasswordPresenter>();

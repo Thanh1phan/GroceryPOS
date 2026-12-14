@@ -242,6 +242,8 @@ internal sealed class TestHost : IDisposable
         services.AddScoped<IGoodsReceiptService>(sp => sp.GetRequiredService<FakeGoodsReceiptService>());
         services.AddSingleton(SupplierPayments);
         services.AddScoped<ISupplierPaymentService>(sp => sp.GetRequiredService<FakeSupplierPaymentService>());
+        services.AddSingleton(CustomerDebts);
+        services.AddScoped<ICustomerDebtService>(sp => sp.GetRequiredService<FakeCustomerDebtService>());
         services.AddSingleton(SupplierReturns);
         services.AddScoped<ISupplierReturnService>(sp => sp.GetRequiredService<FakeSupplierReturnService>());
         services.AddSingleton(Shifts);
@@ -302,6 +304,8 @@ internal sealed class TestHost : IDisposable
     public FakeSupplierPaymentService SupplierPayments { get; } = new();
 
     public FakeSupplierReturnService SupplierReturns { get; } = new();
+
+    public FakeCustomerDebtService CustomerDebts { get; } = new();
 
     public FakeSettingsService Settings { get; } = new();
 

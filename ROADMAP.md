@@ -94,7 +94,8 @@ Checklist of milestones. Each daily run picks the next unchecked items.
 
 ## M9 – Store operations (next)
 - [x] Customer credit (bán nợ / ghi sổ) – application layer: credit limit per customer, checkout partly or fully on account (`sales.credit`, limit checked), debt journal (`CustomerDebtTransaction`) with ledger, phiếu thu nợ `PT{yyMMdd}-{0001}` (cash into the open shift as a pay-in, cancel with reason takes it back out), nợ cũ / corrections with reason, void and returns take the invoice's unpaid part off the debt before paying money back (`customers.collect`, `customers.credit`; UI pending)
-- [ ] Customer credit screens: "Ghi nợ" at POS checkout with hạn mức / đang nợ / còn được nợ, debt on the customer screen and receipt, Công nợ KH screen (receivables, thu nợ dialog, phiếu thu history, sổ công nợ, hạn mức & nợ cũ), "Ghi nợ" in the report tender split
+- [x] Công nợ KH screen: receivables (over-limit in red, last activity), Thu nợ dialog (re-reads the debt, cash into the open shift or transfer), Phiếu thu nợ tab with cancel + reason, Sổ công nợ, Hạn mức & công nợ dialog (limit, nợ cũ / giảm nợ with reason) also on Khách hàng with a Công nợ column (`CustomerDebtPresenter`, `CustomerCollectionPresenter`, `CustomerCreditPresenter`)
+- [ ] Customer credit at the till: "Ghi nợ" at POS checkout with hạn mức / đang nợ / còn được nợ, debt on the customer screen and receipt, "Ghi nợ" in the report tender split
 - [ ] Unit conversions (thùng / lốc / lon): several units and barcodes per product with conversion factors and own prices; stock kept in the base unit
 - [ ] Promotions (khuyến mãi): time-limited price, buy X get Y, combo price; applied automatically at checkout and shown on receipt and customer screen
 - [ ] Expiry tracking (hạn sử dụng): lot/expiry on goods receipt, near-expiry alerts on Tổng quan and Tồn kho, FEFO hint on stock out

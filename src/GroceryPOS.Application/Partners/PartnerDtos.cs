@@ -1,3 +1,5 @@
+using GroceryPOS.Application.Formatting;
+
 namespace GroceryPOS.Application.Partners;
 
 public sealed record SupplierDto(
@@ -31,7 +33,19 @@ public sealed record CustomerDto(
     string? Address,
     int LoyaltyPoints,
     decimal TotalSpent,
-    bool IsActive);
+    bool IsActive,
+    decimal CreditLimit = 0,
+    decimal DebtBalance = 0)
+{
+    /// <summary>"Công nợ" cell of the customer list: the debt, "Vượt hạn mức" when above the limit, empty when none.</summary>
+    public string DebtText => DebtBalance switch
+    {
+        <= 0 when CreditLimit > 0 => $"0 ₫ / hạn mức {Vnd.Format(CreditLimit)}",
+        <= 0 => string.Empty,
+        _ when DebtBalance > CreditLimit => $"{Vnd.Format(DebtBalance)} (vượt hạn mức)",
+        _ => Vnd.Format(DebtBalance),
+    };
+}
 
 /// <summary>Create/update a customer; the code (<c>KH000001</c>) is assigned on create.</summary>
 public sealed record SaveCustomerRequest(
