@@ -99,7 +99,7 @@ public static class ShiftReportFormatter
             AddPair($"Hủy hóa đơn ({Count(totals.VoidCount)})", Minus(totals.VoidTotal));
         }
 
-        var refunds = totals.CashRefunds + totals.TransferRefunds;
+        var refunds = totals.RefundTotal;
         if (totals.ReturnCount > 0 || refunds > 0)
         {
             AddPair($"Trả hàng ({Count(totals.ReturnCount)} phiếu)", Minus(refunds));
@@ -113,9 +113,19 @@ public static class ShiftReportFormatter
         AddPair("Tiền mặt (đã trừ tiền thừa)", Vnd.FormatNumber(totals.CashSales));
         AddPair("Chuyển khoản", Vnd.FormatNumber(totals.TransferSales));
         AddPair("Thẻ", Vnd.FormatNumber(totals.CardSales));
+        if (totals.OnAccountSales > 0)
+        {
+            AddPair("Ghi nợ (chưa thu)", Vnd.FormatNumber(totals.OnAccountSales));
+        }
+
         if (totals.TransferRefunds > 0)
         {
             AddPair("Hoàn tiền chuyển khoản", Minus(totals.TransferRefunds));
+        }
+
+        if (totals.DebtRefunds > 0)
+        {
+            AddPair("Trả hàng trừ công nợ", Minus(totals.DebtRefunds));
         }
 
         // ---- Drawer -------------------------------------------------------------------------------

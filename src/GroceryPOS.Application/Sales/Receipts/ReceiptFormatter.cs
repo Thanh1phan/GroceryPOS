@@ -153,6 +153,15 @@ public static class ReceiptFormatter
             AddPair("Tiền thừa trả khách", Vnd.FormatNumber(receipt.Change));
         }
 
+        if (receipt.OnAccountAmount > 0)
+        {
+            AddPair("GHI NỢ", Vnd.Format(receipt.OnAccountAmount), ReceiptLineStyle.Bold);
+            if (receipt.DebtBalance is { } debt)
+            {
+                AddPair("Tổng nợ hiện tại", Vnd.FormatNumber(debt));
+            }
+        }
+
         // ---- VAT ----------------------------------------------------------------------------------
         var taxed = receipt.VatBreakdown.Where(v => v.VatRate > 0).ToList();
         if (taxed.Count > 0)
@@ -192,6 +201,16 @@ public static class ReceiptFormatter
             {
                 Add(line);
             }
+        }
+
+        if (receipt.OnAccountAmount > 0 && receipt.Status != SaleStatus.Voided)
+        {
+            // The store keeps this copy as proof of the debt.
+            Add(Rule('-', columns));
+            AddCentered("Khách hàng ký nhận nợ");
+            Add(string.Empty);
+            Add(string.Empty);
+            Add(string.Empty);
         }
 
         // ---- Footer -------------------------------------------------------------------------------

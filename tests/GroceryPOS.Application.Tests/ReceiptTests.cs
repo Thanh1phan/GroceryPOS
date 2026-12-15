@@ -299,4 +299,23 @@ public class ReceiptFormatterTests
         Assert.Equal(32, ReceiptFormatter.ColumnsFor(58));
         Assert.Throws<ArgumentOutOfRangeException>(() => ReceiptFormatter.Format(Sample(), 20));
     }
+
+    [Theory]
+    [InlineData(ReceiptFormatter.Columns80Mm)]
+    [InlineData(ReceiptFormatter.Columns58Mm)]
+    public void A_sale_on_account_prints_the_debt_and_a_place_to_sign(int columns)
+    {
+        var receipt = Sample() with { OnAccountAmount = 60_300, DebtBalance = 260_300, Change = 0 };
+        var lines = ReceiptFormatter.Format(receipt, columns);
+        var text = ReceiptFormatter.ToText(lines);
+
+        Assert.All(lines, l => Assert.Equal(columns, l.Text.Length));
+        Assert.Contains(lines, l => l.IsBold && l.Text.StartsWith("GHI NỢ", StringComparison.Ordinal) && l.Text.EndsWith("60.300 ₫", StringComparison.Ordinal));
+        Assert.Contains("Tổng nợ hiện tại", text);
+        Assert.Contains("Khách hàng ký nhận nợ", text);
+
+        Assert.DoesNotContain("GHI NỢ", ReceiptFormatter.ToText(ReceiptFormatter.Format(Sample(), columns)));
+        var voided = ReceiptFormatter.ToText(ReceiptFormatter.Format(receipt with { Status = SaleStatus.Voided }, columns));
+        Assert.DoesNotContain("ký nhận nợ", voided);
+    }
 }

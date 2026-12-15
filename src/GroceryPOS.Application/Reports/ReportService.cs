@@ -446,7 +446,8 @@ public sealed class ReportService : IReportService
                 Returns.Sum(r => r.WrittenOffCost),
                 Sales.Sum(s => s.CashPaid - s.ChangeDue),
                 Sales.Sum(s => PaidBy(s, PaymentMethod.BankTransfer)),
-                Sales.Sum(s => PaidBy(s, PaymentMethod.Card)));
+                Sales.Sum(s => PaidBy(s, PaymentMethod.Card)),
+                Sales.Sum(s => s.OnAccountAmount));
         }
 
         private static decimal PaidBy(Sale sale, PaymentMethod method) =>

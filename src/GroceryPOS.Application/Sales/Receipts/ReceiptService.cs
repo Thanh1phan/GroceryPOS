@@ -3,6 +3,7 @@ using GroceryPOS.Application.Authentication;
 using GroceryPOS.Application.Common;
 using GroceryPOS.Domain.Auditing;
 using GroceryPOS.Domain.Identity;
+using GroceryPOS.Domain.Partners;
 using GroceryPOS.Domain.Sales;
 
 namespace GroceryPOS.Application.Sales.Receipts;
@@ -108,7 +109,10 @@ public sealed class ReceiptService : IReceiptService
     private async Task<ReceiptData> BuildAsync(Sale sale, bool reprint, CancellationToken cancellationToken)
     {
         var cashier = await _users.GetByIdAsync(sale.CashierId, cancellationToken);
-        var member = await BuildMemberAsync(sale, reprint, cancellationToken);
+        var customer = sale.CustomerId is { } customerId
+            ? sale.Customer ?? await _customers.GetByIdAsync(customerId, cancellationToken)
+            : null;
+        var member = BuildMember(sale, customer, reprint);
 
         var items = sale.Lines
             .Select(l => new ReceiptItem(
@@ -149,17 +153,13 @@ public sealed class ReceiptService : IReceiptService
             member,
             sale.Note,
             reprint,
-            reprint ? now : null);
+            reprint ? now : null,
+            sale.OnAccountAmount,
+            sale.IsOnAccount && !reprint ? customer?.DebtBalance : null);
     }
 
-    private async Task<ReceiptMember?> BuildMemberAsync(Sale sale, bool reprint, CancellationToken cancellationToken)
+    private static ReceiptMember? BuildMember(Sale sale, Customer? customer, bool reprint)
     {
-        if (sale.CustomerId is not { } customerId)
-        {
-            return null;
-        }
-
-        var customer = sale.Customer ?? await _customers.GetByIdAsync(customerId, cancellationToken);
         if (customer is null)
         {
             return null;

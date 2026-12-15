@@ -120,6 +120,7 @@ internal sealed class ReportsScreen : BaseUserControl, IReportsView
         _revenueGrid.AddNumberColumn(nameof(RevenueRow.MarginPercent), "LN %", width: 70, decimals: 1);
         _revenueGrid.AddMoneyColumn(nameof(RevenueRow.Cash), "Tiền mặt", width: 120);
         _revenueGrid.AddMoneyColumn(nameof(RevenueRow.NonCash), "CK + thẻ", width: 120);
+        _revenueGrid.AddMoneyColumn(nameof(RevenueRow.OnAccount), "Ghi nợ", width: 110);
         _revenueGrid.InnerGrid.CellFormatting += ToneMoneyCells;
         var revenueTable = Card("Chi tiết theo ngày", Glyphs.Calendar, _revenueGrid);
 

@@ -19,6 +19,8 @@ internal sealed class ShiftConfiguration : IEntityTypeConfiguration<Shift>
         {
             t.Ignore(x => x.NetRevenue);
             t.Ignore(x => x.NetCash);
+            t.Ignore(x => x.RefundTotal);
+            t.Ignore(x => x.OnAccountSales);
         });
         builder.Navigation(s => s.Totals).IsRequired(false);
 

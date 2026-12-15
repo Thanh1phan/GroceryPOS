@@ -140,6 +140,7 @@ public sealed record CurrentShiftState(
                     : null),
             new ShiftCard(
                 Vnd.Format(totals.TransferSales + totals.CardSales),
-                $"CK {Vnd.FormatNumber(totals.TransferSales)} · thẻ {Vnd.FormatNumber(totals.CardSales)}"));
+                $"CK {Vnd.FormatNumber(totals.TransferSales)} · thẻ {Vnd.FormatNumber(totals.CardSales)}"
+                + (totals.OnAccountSales > 0 ? $" · ghi nợ {Vnd.FormatNumber(totals.OnAccountSales)}" : string.Empty)));
     }
 }

@@ -42,6 +42,9 @@ public interface IPosView : IView
 
     void FocusPay();
 
+    /// <summary>Shows the cart's amount in the "khách đưa / trả trước" box and focuses it with everything selected.</summary>
+    void FocusTender();
+
     /// <summary>Pushes the customer-facing display (ignored while that window is closed).</summary>
     void ShowCustomerDisplay(CustomerDisplayState state);
 
@@ -124,6 +127,8 @@ public sealed class PosPresenter : Presenter<IPosView>
     public bool IsBusy => _busy;
 
     public bool CanDiscount => _currentUser.HasPermission(Permissions.SalesDiscount);
+
+    public bool CanSellOnCredit => _currentUser.HasPermission(Permissions.SalesOnCredit);
 
     /// <summary>The cashier's open shift (null = none or unknown).</summary>
     public ShiftSummaryDto? Shift => _shift;
@@ -521,6 +526,101 @@ public sealed class PosPresenter : Presenter<IPosView>
         }
     }
 
+    /// <summary>F8: the amount box – cash, unless "Ghi nợ" is on, where the part paid now may use any method.</summary>
+    public void EnterTender()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (!Cart.IsOnAccount)
+        {
+            SetPaymentMethod(PaymentMethod.Cash);
+        }
+
+        View.FocusTender();
+    }
+
+    /// <summary>
+    /// Ctrl+G "Ghi nợ": what is not paid now goes on the customer's account (needs <c>sales.credit</c>). The customer is
+    /// re-read first – the limit may just have been set, or the debt changed, on another screen or counter.
+    /// </summary>
+    public async Task ToggleOnAccountAsync()
+    {
+        if (_busy || Cart.IsEmpty)
+        {
+            return;
+        }
+
+        if (Cart.IsOnAccount)
+        {
+            Cart.SetOnAccount(false);
+            View.ShowStatus("Đã bỏ ghi nợ.", Tone.Muted);
+            View.FocusScan();
+            return;
+        }
+
+        if (!CanSellOnCredit)
+        {
+            View.ShowStatus(PosTexts.NoCreditPermission, Tone.Danger);
+            return;
+        }
+
+        if (Cart.Customer is null)
+        {
+            View.ShowStatus(PosTexts.CreditNeedsCustomer, Tone.Danger);
+            View.ShowPhoneError(PosTexts.CreditNeedsCustomer);
+            return;
+        }
+
+        if (!await RefreshCustomerAsync() || _busy || Cart.IsEmpty || Cart.IsOnAccount)
+        {
+            return;
+        }
+
+        if (TryCart(() => Cart.SetOnAccount(true)))
+        {
+            View.ShowStatus($"Ghi nợ cho {Cart.Customer!.Name} – nhập số tiền khách trả trước (nếu có) rồi nhấn F9.", Tone.Warning);
+            View.FocusTender();
+        }
+    }
+
+    /// <summary>Re-reads the attached member (points, credit limit, debt).</summary>
+    /// <returns>False when the member could not be read (shown) or the cart moved on to someone else meanwhile.</returns>
+    private async Task<bool> RefreshCustomerAsync()
+    {
+        if (Cart.Customer is not { } customer)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(customer.Phone))
+        {
+            return true; // nothing to look the member up by; checkout checks the limit again anyway
+        }
+
+        var result = await UseAsync<IPosLookupService, Result<GroceryPOS.Domain.Partners.Customer>>(s => s.FindCustomerByPhoneAsync(customer.Phone));
+        if (!ViewAlive || Cart.Customer?.Id != customer.Id)
+        {
+            return false;
+        }
+
+        if (result.IsFailure)
+        {
+            View.ShowStatus(result.Error.Message, Tone.Danger);
+            return false;
+        }
+
+        if (result.Value.Id != customer.Id)
+        {
+            return false;
+        }
+
+        Cart.AttachCustomer(PosCustomer.From(result.Value));
+        return true;
+    }
+
     public void SetCashTendered(decimal? amount)
     {
         if (amount != Cart.CashTendered)
@@ -612,6 +712,18 @@ public sealed class PosPresenter : Presenter<IPosView>
                     RenderShift();
                 }
 
+                if (request.Value.OnAccountAmount > 0 && Cart.Customer is not null)
+                {
+                    // Most likely the debt or limit changed meanwhile: show the numbers the refusal is based on.
+                    await RefreshCustomerAsync();
+                    if (!ViewAlive)
+                    {
+                        return;
+                    }
+
+                    View.ShowStatus(result.Error.Message, Tone.Danger);
+                }
+
                 View.ShowWarning(result.Error.Message, "Thanh toán");
                 return;
             }
@@ -620,7 +732,8 @@ public sealed class PosPresenter : Presenter<IPosView>
             _lastInvoiceCode = receipt.Code;
             _lastTouched = null;
             _showingThanks = true;
-            _display = CustomerDisplayState.ThankYou(_store.Name, receipt.Total, receipt.AmountPaid, receipt.Change, receipt.PointsEarned);
+            _display = CustomerDisplayState.ThankYou(
+                _store.Name, receipt.Total, receipt.AmountPaid, receipt.Change, receipt.PointsEarned, receipt.OnAccountAmount, receipt.CustomerDebtBalance);
             View.ShowCustomerDisplay(_display);
             Cart.Clear();
             View.SetPhone(string.Empty);
@@ -924,6 +1037,6 @@ public sealed class PosPresenter : Presenter<IPosView>
         }
 
         PushDisplay();
-        View.ShowBoard(PosBoard.From(Cart, CanDiscount, ShiftMissing, _busy));
+        View.ShowBoard(PosBoard.From(Cart, CanDiscount, ShiftMissing, _busy, CanSellOnCredit));
     }
 }

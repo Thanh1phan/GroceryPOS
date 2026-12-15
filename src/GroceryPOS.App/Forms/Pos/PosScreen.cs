@@ -23,7 +23,7 @@ namespace GroceryPOS.App.Forms.Pos;
 /// Passive MVP view: the logic lives in <see cref="PosPresenter"/>, the cart in the UI-free <see cref="PosCart"/>,
 /// and everything beside the cart comes from the tested <see cref="PosBoard"/>. Keys:
 /// F2 quét mã · F3 tìm sản phẩm · F4 số lượng · F5 khách hàng · F6 giảm giá dòng · F7 giảm giá hóa đơn ·
-/// F8 khách đưa · F9 thanh toán · F10 lưu tạm đơn · F11 đơn đang chờ · F12 kiểm tra giá · Ctrl+P in lại hóa đơn ·
+/// F8 khách đưa · Ctrl+G ghi nợ · F9 thanh toán · F10 lưu tạm đơn · F11 đơn đang chờ · F12 kiểm tra giá · Ctrl+P in lại hóa đơn ·
 /// +/− số lượng · Delete xóa dòng · Esc hủy đơn. "Màn hình khách" opens the customer-facing display (second monitor).
 /// When <see cref="SalesOptions.RequireOpenShift"/> is on, the cashier is asked to open a shift on entry and cannot pay without one.
 /// </summary>
@@ -50,6 +50,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
 
     private readonly ModernTextBox _phone;
     private readonly ToneLabel _customerInfo;
+    private readonly ToneLabel _creditInfo;
     private readonly ModernNumericBox _points;
     private readonly ModernButton _maxPoints;
     private readonly ModernButton _detachCustomer;
@@ -65,9 +66,12 @@ internal sealed class PosScreen : BaseUserControl, IPosView
     private readonly RadioButton _cash;
     private readonly RadioButton _transfer;
     private readonly RadioButton _card;
+    private readonly CheckBox _onAccount;
+    private readonly ToneLabel _tenderCaption;
     private readonly ModernCurrencyBox _tendered;
     private readonly FlowLayoutPanel _quickCash;
     private readonly ModernTextBox _reference;
+    private readonly ToneLabel _changeCaption;
     private readonly ToneLabel _change;
     private readonly ToneLabel _blocker;
     private readonly ModernButton _pay;
@@ -190,6 +194,12 @@ internal sealed class PosScreen : BaseUserControl, IPosView
         _customerInfo = Value(LabelTone.Muted, "Khách lẻ");
         _customerInfo.TextAlign = ContentAlignment.MiddleLeft;
 
+        _creditInfo = Value(LabelTone.Muted);
+        _creditInfo.TextAlign = ContentAlignment.TopLeft;
+        _creditInfo.AutoEllipsis = false;
+        _creditInfo.AutoSize = true; // in an auto-size row: large amounts wrap to a second line
+        _creditInfo.Visible = false;
+
         _points = new ModernNumericBox { Dock = DockStyle.Fill, Minimum = 0, Maximum = 1_000_000, SuffixText = "điểm", Enabled = false, ReserveMessageSpace = false };
         _points.ValueChanged += (_, _) =>
         {
@@ -239,6 +249,12 @@ internal sealed class PosScreen : BaseUserControl, IPosView
         var methods = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(0, 4, 0, 4) };
         methods.Controls.AddRange([_cash, _transfer, _card]);
 
+        // Not AutoCheck: the presenter decides (permission, customer, credit limit) and ShowBoard shows the outcome.
+        _onAccount = new CheckBox { Text = "Ghi nợ phần chưa trả (Ctrl+G)", AutoSize = true, AutoCheck = false, Visible = false };
+        _onAccount.Click += async (_, _) => await _presenter.ToggleOnAccountAsync();
+        _tenderCaption = Caption("Khách đưa");
+        _changeCaption = Caption("Tiền thừa trả khách");
+
         _tendered = new ModernCurrencyBox { Dock = DockStyle.Fill, ReserveMessageSpace = false, PlaceholderText = "Khách đưa (F8)" };
         _tendered.ValueChanged += (_, _) =>
         {
@@ -286,6 +302,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
         AddSpan(side, Section("Khách hàng"));
         AddSpan(side, _phone, 44);
         AddSpan(side, _customerInfo, 40);
+        AddSpan(side, _creditInfo);
         AddPair(side, _points, _maxPoints, 44);
         AddSpan(side, _detachCustomer, 36);
 
@@ -301,11 +318,12 @@ internal sealed class PosScreen : BaseUserControl, IPosView
 
         AddSpan(side, Section("Thanh toán"));
         AddSpan(side, methods);
-        AddSpan(side, Caption("Khách đưa"), 24);
+        AddSpan(side, _onAccount);
+        AddSpan(side, _tenderCaption, 24);
         AddSpan(side, _tendered, 44);
         AddSpan(side, _quickCash);
         AddSpan(side, _reference, 44);
-        AddSpan(side, Caption("Tiền thừa trả khách"), 24);
+        AddSpan(side, _changeCaption, 24);
         AddSpan(side, _change, 44);
         AddSpan(side, _blocker, 28);
         AddSpan(side, _pay, 60);
@@ -375,9 +393,10 @@ internal sealed class PosScreen : BaseUserControl, IPosView
                 _presenter.EditInvoiceDiscount();
                 return true;
             case Keys.F8:
-                _presenter.SetPaymentMethod(PaymentMethod.Cash);
-                _tendered.Focus();
-                _tendered.SelectAll();
+                _presenter.EnterTender();
+                return true;
+            case Keys.Control | Keys.G:
+                _ = _presenter.ToggleOnAccountAsync();
                 return true;
             case Keys.F9:
                 _tendered.Commit();
@@ -475,6 +494,9 @@ internal sealed class PosScreen : BaseUserControl, IPosView
 
             _customerInfo.Text = board.CustomerInfo;
             _customerInfo.Tone = board.CustomerTone.ToLabelTone();
+            _creditInfo.Text = board.CreditInfo;
+            _creditInfo.Tone = board.CreditTone.ToLabelTone();
+            _creditInfo.Visible = board.CreditInfo.Length > 0;
             _points.Enabled = board.HasMember;
             _maxPoints.Enabled = board.CanUseMaxPoints;
             _detachCustomer.Enabled = board.HasMember;
@@ -495,8 +517,12 @@ internal sealed class PosScreen : BaseUserControl, IPosView
             _transfer.Checked = board.Method == PaymentMethod.BankTransfer;
             _card.Checked = board.Method == PaymentMethod.Card;
 
-            _tendered.Visible = board.IsCash;
-            _quickCash.Visible = board.IsCash;
+            _onAccount.Visible = board.ShowOnAccount;
+            _onAccount.Enabled = board.CanToggleOnAccount;
+            _onAccount.Checked = board.IsOnAccount;
+            _tenderCaption.Text = board.TenderCaption;
+            _tendered.Visible = board.ShowTendered;
+            _quickCash.Visible = board.ShowTendered;
             _reference.Visible = !board.IsCash;
             if (!_tendered.ContainsFocus && _tendered.ValueOrZero != (board.CashTendered ?? 0))
             {
@@ -510,7 +536,9 @@ internal sealed class PosScreen : BaseUserControl, IPosView
 
             RenderQuickCash(board.QuickCash);
 
+            _changeCaption.Text = board.ChangeCaption;
             _change.Text = board.Change;
+            _change.Tone = board.ChangeTone.ToLabelTone();
             _blocker.Text = board.Blocker;
             _pay.Enabled = board.CanPay;
         }
@@ -616,6 +644,27 @@ internal sealed class PosScreen : BaseUserControl, IPosView
     }
 
     void IPosView.FocusPay() => _pay.Focus();
+
+    void IPosView.FocusTender()
+    {
+        if (!IsAlive)
+        {
+            return;
+        }
+
+        _rendering = true;
+        try
+        {
+            _tendered.Value = _presenter.Cart.CashTendered ?? 0;
+        }
+        finally
+        {
+            _rendering = false;
+        }
+
+        _tendered.Focus();
+        _tendered.SelectAll();
+    }
 
     void IPosView.ShowCustomerDisplay(CustomerDisplayState state)
     {

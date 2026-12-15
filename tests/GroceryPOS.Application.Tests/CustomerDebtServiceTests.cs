@@ -341,4 +341,48 @@ public class CustomerDebtServiceTests
         Assert.Equal(20_000m, totals.CashRefunds);
         Assert.Equal(shift.Id, _shifts.All.Single().Id);
     }
+
+    [Fact]
+    public async Task Shift_and_daily_report_split_sales_on_account_from_the_money_received()
+    {
+        OpenShift();
+        var sale = await SellOnAccountAsync(bags: 2, cash: 60_000); // 300.000 on account
+        var lineId = _sales.All.Single().Lines.Single().Id;
+        await Returns().CreateAsync(new CreateReturnRequest(sale.Value.SaleId, new[] { new ReturnLineInput(lineId, 1) }, "Túi rách"));
+
+        SignIn(Permissions.ShiftsManage, Permissions.ReportsView);
+        var shifts = new Application.Shifts.ShiftService(_shifts, _sales, _returns, new InMemoryUserRepository(), _uow, _session, _audit, _clock);
+        var totals = (await shifts.GetCurrentAsync()).Value.Current!.Totals;
+
+        Assert.Equal(60_000m, totals.CashSales);
+        Assert.Equal(300_000m, totals.OnAccountSales);
+        Assert.Equal(0m, totals.CashRefunds);
+        Assert.Equal(180_000m, totals.DebtRefunds);
+        Assert.Equal(180_000m, totals.NetRevenue); // the returned bag is no revenue, although no money moved
+        Assert.Equal(60_000m, totals.NetCash);
+
+        var reports = new Application.Reports.ReportService(_sales, _returns, _products, new InMemoryCategoryRepository(), _session, _clock);
+        var day = (await reports.GetRevenueAsync(Application.Reports.ReportPeriod.SingleDay(new DateOnly(2026, 10, 8)))).Value.Totals;
+        Assert.Equal(60_000m, day.CashCollected);
+        Assert.Equal(300_000m, day.OnAccountSales);
+        Assert.Equal(day.SalesTotal, day.CashCollected + day.TransferCollected + day.CardCollected + day.OnAccountSales);
+        Assert.Equal(totals.NetRevenue, day.NetRevenue);
+    }
+
+    [Fact]
+    public async Task Receipt_shows_the_debt_after_the_sale_but_a_reprint_only_the_amount_put_on_account()
+    {
+        var sale = await SellOnAccountAsync(bags: 2, cash: 60_000);
+        var receipts = new Application.Sales.Receipts.ReceiptService(
+            _sales, new InMemoryUserRepository(), _customers, _uow, _session, _audit, _clock);
+        SignIn(Permissions.SalesCreate);
+
+        var receipt = (await receipts.GetForSaleAsync(sale.Value.SaleId)).Value;
+        Assert.Equal(300_000m, receipt.OnAccountAmount);
+        Assert.Equal(300_000m, receipt.DebtBalance);
+
+        var reprint = (await receipts.ReprintAsync(sale.Value.Code)).Value;
+        Assert.Equal(300_000m, reprint.OnAccountAmount);
+        Assert.Null(reprint.DebtBalance);
+    }
 }

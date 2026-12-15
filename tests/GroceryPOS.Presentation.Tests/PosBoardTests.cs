@@ -119,4 +119,46 @@ public sealed class PosBoardTests
         Assert.Equal("Đơn chờ (F11) · 2", PosTexts.ParkedCaption(2));
         Assert.Equal("−5.000 ₫", PosTexts.Minus(5_000));
     }
+
+    [Fact]
+    public void Credit_is_shown_only_to_cashiers_who_may_sell_on_account()
+    {
+        var cart = new PosCart();
+        cart.Add(Milk);
+        cart.AttachCustomer(new PosCustomer(5, "KH000005", "Anh Minh", "0901234567", 0, 500_000, 120_000));
+
+        var hidden = PosBoard.From(cart, true, false, false);
+        Assert.False(hidden.ShowOnAccount);
+        Assert.Equal(string.Empty, hidden.CreditInfo);
+
+        var board = PosBoard.From(cart, true, false, false, canSellOnCredit: true);
+        Assert.True(board.ShowOnAccount);
+        Assert.True(board.CanToggleOnAccount);
+        Assert.Equal("Đang nợ 120.000 ₫ / hạn mức 500.000 ₫ · còn được nợ 380.000 ₫", board.CreditInfo);
+        Assert.Equal("Khách đưa", board.TenderCaption);
+
+        cart.AttachCustomer(new PosCustomer(6, "KH000006", "Anh Tư", "0901234568", 0, 0, 50_000));
+        Assert.Equal("Đang nợ 50.000 ₫ · không cho ghi nợ thêm", PosBoard.From(cart, true, false, false, true).CreditInfo);
+    }
+
+    [Fact]
+    public void A_sale_on_account_shows_the_amount_charged_and_the_debt_it_leads_to()
+    {
+        var cart = new PosCart();
+        cart.Add(Milk, 10); // 320.000
+        cart.AttachCustomer(new PosCustomer(5, "KH000005", "Anh Minh", "0901234567", 0, 500_000, 200_000));
+        cart.SetOnAccount(true);
+
+        var over = PosBoard.From(cart, true, false, false, canSellOnCredit: true);
+        Assert.Equal(("Nợ sau hóa đơn 520.000 ₫ / hạn mức 500.000 ₫", Tone.Danger), (over.CreditInfo, over.CreditTone));
+        Assert.False(over.CanPay);
+        Assert.Equal(20_000m, over.QuickCash[0]);
+
+        cart.SetPaymentMethod(PaymentMethod.BankTransfer);
+        cart.SetCashTendered(100_000);
+        var board = PosBoard.From(cart, true, false, false, canSellOnCredit: true);
+        Assert.True(board.ShowTendered); // a part payment by transfer needs its amount
+        Assert.Equal(("Ghi nợ cho khách", "220.000 ₫", Tone.Warning), (board.ChangeCaption, board.Change, board.ChangeTone));
+        Assert.True(board.CanPay);
+    }
 }

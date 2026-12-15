@@ -313,7 +313,8 @@ public sealed class ShiftService : IShiftService
             ReturnCount: returns.Count,
             // Only money actually handed back counts; the part of a refund set against customer debt never left the drawer.
             CashRefunds: returns.Where(r => r.RefundMethod == PaymentMethod.Cash).Sum(r => r.MoneyRefunded),
-            TransferRefunds: returns.Where(r => r.RefundMethod != PaymentMethod.Cash).Sum(r => r.MoneyRefunded));
+            TransferRefunds: returns.Where(r => r.RefundMethod != PaymentMethod.Cash).Sum(r => r.MoneyRefunded),
+            DebtRefunds: returns.Sum(r => r.DebtOffset));
     }
 
     /// <summary>Cash a sale left in the drawer: cash received minus change (change is always given in cash).</summary>

@@ -89,7 +89,9 @@ public sealed record CustomerDisplayState(
             member,
             "Tổng tiền thanh toán",
             cart.Total,
-            null)
+            cart.OnAccountAmount <= 0 ? null
+                : cart.AmountPaid > 0 ? $"Trả trước {Vnd.Format(cart.AmountPaid)} · Ghi nợ {Vnd.Format(cart.OnAccountAmount)}"
+                : $"Ghi nợ {Vnd.Format(cart.OnAccountAmount)}")
         {
             EarlierLines = earlier,
         };
@@ -97,9 +99,17 @@ public sealed record CustomerDisplayState(
 
     /// <summary>
     /// After checkout: what was paid and the change to hand back. <see cref="Lines"/> holds the payment summary
-    /// (tổng tiền, khách đưa, tiền thừa, điểm) for the list area of the screen.
+    /// (tổng tiền, khách đưa, tiền thừa, điểm) for the list area of the screen. A sale on account shows what was put on
+    /// the customer's account and, when known, what they owe now (<paramref name="debtBalance"/>).
     /// </summary>
-    public static CustomerDisplayState ThankYou(string storeName, decimal total, decimal paid, decimal change, int? pointsEarned = null)
+    public static CustomerDisplayState ThankYou(
+        string storeName,
+        decimal total,
+        decimal paid,
+        decimal change,
+        int? pointsEarned = null,
+        decimal onAccount = 0,
+        decimal? debtBalance = null)
     {
         var summary = new List<CustomerDisplayLine> { new("Tổng tiền", string.Empty, Vnd.Format(total)) };
         if (change > 0)
@@ -108,14 +118,31 @@ public sealed record CustomerDisplayState(
             summary.Add(new CustomerDisplayLine("Tiền thừa", string.Empty, Vnd.Format(change)));
         }
 
+        if (onAccount > 0)
+        {
+            if (paid > 0)
+            {
+                summary.Add(new CustomerDisplayLine("Đã trả", string.Empty, Vnd.Format(paid)));
+            }
+
+            summary.Add(new CustomerDisplayLine("Ghi nợ", string.Empty, Vnd.Format(onAccount)));
+            if (debtBalance is { } debt)
+            {
+                summary.Add(new CustomerDisplayLine("Tổng nợ hiện tại", string.Empty, Vnd.Format(debt)));
+            }
+        }
+
         if (pointsEarned is > 0)
         {
             summary.Add(new CustomerDisplayLine("Điểm tích lũy", string.Empty, $"+{pointsEarned:#,0} điểm"));
         }
 
-        var footer = change > 0
-            ? $"Khách đưa {Vnd.Format(paid)} · Tiền thừa {Vnd.Format(change)}"
-            : $"Đã thanh toán {Vnd.Format(total)}";
+        var footer = (change, onAccount) switch
+        {
+            ( > 0, _) => $"Khách đưa {Vnd.Format(paid)} · Tiền thừa {Vnd.Format(change)}",
+            (_, > 0) => $"Đã trả {Vnd.Format(paid)} · Ghi nợ {Vnd.Format(onAccount)}",
+            _ => $"Đã thanh toán {Vnd.Format(total)}",
+        };
         if (pointsEarned is > 0)
         {
             footer += $" · +{pointsEarned:#,0} điểm";
@@ -130,8 +157,8 @@ public sealed record CustomerDisplayState(
             string.Empty,
             null,
             null,
-            change > 0 ? "Tiền thừa trả khách" : "Đã thanh toán",
-            change > 0 ? change : total,
+            change > 0 ? "Tiền thừa trả khách" : onAccount > 0 ? "Ghi nợ" : "Đã thanh toán",
+            change > 0 ? change : onAccount > 0 ? onAccount : total,
             footer);
     }
 

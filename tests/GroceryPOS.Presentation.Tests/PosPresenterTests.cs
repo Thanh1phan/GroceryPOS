@@ -81,6 +81,8 @@ public sealed class PosPresenterTests
 
         public void FocusPay() => Focus.Add("pay");
 
+        public void FocusTender() => Focus.Add("tender");
+
         public void ShowCustomerDisplay(CustomerDisplayState state) => Displays.Add(state);
 
         public decimal? AskQuantity(string name, string unit, decimal start)
@@ -145,9 +147,10 @@ public sealed class PosPresenterTests
         500_000, new ShiftTotals(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0, 0, 500_000, null, null, null, null, null, null, []);
 
     private static (TestHost Host, PosPresenter Presenter, FakePosView View) Create(
-        bool shiftOpen = true, bool requireShift = true, bool canDiscount = true)
+        bool shiftOpen = true, bool requireShift = true, bool canDiscount = true, bool canCredit = false)
     {
-        var host = canDiscount ? new TestHost(Permissions.SalesDiscount) : new TestHost();
+        string[] permissions = [.. canDiscount ? [Permissions.SalesDiscount] : Array.Empty<string>(), .. canCredit ? [Permissions.SalesOnCredit] : Array.Empty<string>()];
+        var host = new TestHost(permissions);
         host.CurrentUser.Session = new UserSession(1, "an", "Thu ngân An", "Thu ngân", new HashSet<string>(), DateTimeOffset.UnixEpoch);
         host.SalesOptions = SalesOptions.Default with { RequireOpenShift = requireShift };
         host.Shifts.Current = new CurrentShiftDto(shiftOpen ? OpenShift() : null, 300_000);
@@ -169,9 +172,9 @@ public sealed class PosPresenterTests
     }
 
     private static async Task<(TestHost Host, PosPresenter Presenter, FakePosView View)> CreateStartedAsync(
-        bool shiftOpen = true, bool requireShift = true, bool canDiscount = true)
+        bool shiftOpen = true, bool requireShift = true, bool canDiscount = true, bool canCredit = false)
     {
-        var created = Create(shiftOpen, requireShift, canDiscount);
+        var created = Create(shiftOpen, requireShift, canDiscount, canCredit);
         await created.Presenter.StartAsync();
         return created;
     }
@@ -727,5 +730,110 @@ public sealed class PosPresenterTests
         Assert.Equal(presenter.Cart.MaxRedeemablePoints, presenter.Cart.PointsToRedeem);
         Assert.True(presenter.Cart.PointsToRedeem > 0);
         Assert.Equal(presenter.Cart.PointsToRedeem, view.Board.PointsToRedeem);
+    }
+
+    // ---- Ghi nợ --------------------------------------------------------------------------------
+
+    /// <summary>Milk (32.000) in the cart and Cô Ba attached, who owes 10.000 of her limit.</summary>
+    private static async Task<(TestHost Host, PosPresenter Presenter, FakePosView View, Customer Customer)> CreateCreditSaleAsync(
+        decimal limit = 100_000, bool allowed = true)
+    {
+        var (host, presenter, view) = await CreateStartedAsync(canCredit: allowed);
+        var customer = new Customer("KH000002", "Cô Ba", "0901234567");
+        typeof(Customer).GetProperty(nameof(Customer.Id))!.SetValue(customer, 2); // as if saved
+        customer.SetCreditLimit(100_000);
+        CustomerDebtTransaction.Charge(customer, 10_000, DateTimeOffset.UnixEpoch, 1, "HD1");
+        customer.SetCreditLimit(limit);
+        host.PosLookup.CustomersByPhone["0901234567"] = customer;
+        await presenter.ScanAsync("SUA01");
+        await presenter.FindCustomerAsync("0901234567");
+        return (host, presenter, view, customer);
+    }
+
+    [Fact]
+    public async Task Selling_on_account_sends_the_rest_as_debt_and_reports_the_new_balance()
+    {
+        var (host, presenter, view, _) = await CreateCreditSaleAsync();
+        host.Checkout.Total = 32_000;
+        host.Checkout.DebtBefore = 10_000;
+
+        await presenter.ToggleOnAccountAsync();
+        Assert.True(view.Board.IsOnAccount);
+        Assert.Equal("tender", view.Focus[^1]);
+        presenter.SetCashTendered(12_000);
+        await presenter.CheckoutAsync();
+
+        var request = Assert.Single(host.Checkout.Requests);
+        Assert.Equal(20_000m, request.OnAccountAmount);
+        Assert.Equal(12_000m, Assert.Single(request.Payments).Amount);
+        Assert.Contains("Ghi nợ 20.000 ₫ (tổng nợ 30.000 ₫)", view.Status.Text);
+        Assert.Equal("Ghi nợ", presenter.DisplayState.AmountCaption);
+        Assert.False(presenter.Cart.IsOnAccount);
+    }
+
+    [Fact]
+    public async Task Turning_it_on_re_reads_a_limit_that_was_just_set()
+    {
+        var (_, presenter, view, customer) = await CreateCreditSaleAsync(limit: 0);
+
+        await presenter.ToggleOnAccountAsync();
+        Assert.False(presenter.Cart.IsOnAccount);
+        Assert.Contains("chưa được phép mua ghi nợ", view.Status.Text);
+
+        customer.SetCreditLimit(200_000); // the manager sets it on Khách hàng
+        await presenter.ToggleOnAccountAsync();
+        Assert.True(presenter.Cart.IsOnAccount);
+        Assert.Equal(200_000m, presenter.Cart.Customer!.CreditLimit);
+
+        await presenter.ToggleOnAccountAsync();
+        Assert.False(presenter.Cart.IsOnAccount);
+    }
+
+    [Fact]
+    public async Task It_needs_the_permission_and_a_customer()
+    {
+        var (_, presenter, view, _) = await CreateCreditSaleAsync(allowed: false);
+        await presenter.ToggleOnAccountAsync();
+        Assert.Equal((PosTexts.NoCreditPermission, Tone.Danger), view.Status);
+        Assert.False(presenter.Cart.IsOnAccount);
+
+        (_, presenter, view, _) = await CreateCreditSaleAsync();
+        presenter.DetachCustomer();
+        await presenter.ToggleOnAccountAsync();
+        Assert.Equal((PosTexts.CreditNeedsCustomer, Tone.Danger), view.Status);
+        Assert.Equal(PosTexts.CreditNeedsCustomer, view.PhoneError);
+    }
+
+    [Fact]
+    public async Task A_refused_credit_sale_keeps_the_cart_and_shows_the_current_debt()
+    {
+        var (host, presenter, view, customer) = await CreateCreditSaleAsync();
+        await presenter.ToggleOnAccountAsync();
+        CustomerDebtTransaction.Charge(customer, 80_000, DateTimeOffset.UnixEpoch, 1, "HD2"); // sold at the other counter
+        host.Checkout.FailWith = new Error("customer.credit_limit", "Vượt hạn mức ghi nợ.");
+
+        await presenter.CheckoutAsync();
+
+        Assert.Equal("Vượt hạn mức ghi nợ.", Assert.Single(view.Warnings));
+        Assert.Equal(90_000m, presenter.Cart.Customer!.DebtBalance);
+        Assert.True(presenter.Cart.IsOnAccount);
+        Assert.False(view.Board.CanPay);
+        Assert.Contains("trả trước ít nhất 22.000 ₫", view.Board.Blocker);
+    }
+
+    [Fact]
+    public async Task F8_keeps_the_transfer_method_of_a_part_payment()
+    {
+        var (_, presenter, view, _) = await CreateCreditSaleAsync();
+        await presenter.ToggleOnAccountAsync();
+        presenter.SetPaymentMethod(PaymentMethod.BankTransfer);
+
+        presenter.EnterTender();
+        Assert.Equal(PaymentMethod.BankTransfer, presenter.Cart.PaymentMethod);
+        Assert.Equal("tender", view.Focus[^1]);
+
+        await presenter.ToggleOnAccountAsync();
+        presenter.EnterTender();
+        Assert.Equal(PaymentMethod.Cash, presenter.Cart.PaymentMethod);
     }
 }

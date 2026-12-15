@@ -62,6 +62,7 @@ public static class ReportSheets
             new("Tiền mặt", ReportColumnKind.Money, 15),
             new("Chuyển khoản", ReportColumnKind.Money, 15),
             new("Thẻ", ReportColumnKind.Money, 13),
+            new("Ghi nợ", ReportColumnKind.Money, 13),
             new("TB/hóa đơn", ReportColumnKind.Money, 13),
         ];
 
@@ -69,7 +70,8 @@ public static class ReportSheets
         [
             first, r.InvoiceCount, r.VoidedCount, r.GrossAmount, r.DiscountTotal, r.SalesTotal, r.ReturnCount,
             r.RefundTotal, r.NetRevenue, r.VatAmount, r.NetRevenueExclVat, r.CostOfGoods, r.GrossProfit,
-            r.MarginPercent, r.WriteOffCost, r.CashCollected, r.TransferCollected, r.CardCollected, r.AverageBasket,
+            r.MarginPercent, r.WriteOffCost, r.CashCollected, r.TransferCollected, r.CardCollected, r.OnAccountSales,
+            r.AverageBasket,
         ];
 
         return new ReportSheet(

@@ -19,7 +19,10 @@ public sealed record ReceiptPayment(string Label, decimal Amount, string? Refere
 /// <summary>Member block: name, masked phone and the points movement of this invoice.</summary>
 public sealed record ReceiptMember(string Name, string? MaskedPhone, int PointsEarned, int PointsRedeemed, int? PointsBalance);
 
-/// <summary>Everything printed on a sales receipt (hóa đơn bán lẻ), snapshotted from the sale.</summary>
+/// <summary>
+/// Everything printed on a sales receipt (hóa đơn bán lẻ), snapshotted from the sale. <paramref name="OnAccountAmount"/> is
+/// the part put on the customer's account; <paramref name="DebtBalance"/> what they owe after it (left out on reprints).
+/// </summary>
 public sealed record ReceiptData(
     StoreProfile Store,
     string Code,
@@ -40,7 +43,9 @@ public sealed record ReceiptData(
     ReceiptMember? Member,
     string? Note,
     bool IsReprint,
-    DateTimeOffset? PrintedAt = null)
+    DateTimeOffset? PrintedAt = null,
+    decimal OnAccountAmount = 0,
+    decimal? DebtBalance = null)
 {
     public decimal TotalQuantity => Items.Sum(i => i.Quantity);
 

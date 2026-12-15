@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-15
+- **Ghi nợ at the till** (Bán hàng, `sales.credit`): **Ctrl+G** "Ghi nợ phần chưa trả" puts what the customer does not pay now on their account. F8 becomes "Khách trả trước" and works with cash, transfer or card; leaving it empty charges the whole bill. The customer is re-read when it is turned on (a limit just set on Khách hàng applies at once) and after a refused payment.
+- **The member card shows the credit**: "Đang nợ … / hạn mức … · còn được nợ …", then "Nợ sau hóa đơn …" while selling on account. Over the limit, Thanh toán is blocked with "khách cần trả trước ít nhất …" and that amount is the first quick button.
+- **Receipt and customer screen**: GHI NỢ, "Tổng nợ hiện tại" (left out on reprints, as it would be out of date) and a place for the customer to sign; the customer screen shows trả trước / ghi nợ before paying and the new debt afterwards.
+- **Reports**: "Ghi nợ" column in Báo cáo doanh thu and its Excel export; "Ghi nợ (chưa thu)" on Ca làm việc and the shift report. Fixed: returned goods set against customer debt were not taken off the shift's doanh thu thuần (`ShiftTotals.DebtRefunds`, migration `AddShiftDebtRefunds` for SQLite + SQL Server; shifts already closed keep their totals).
+- 21 new tests (Domain 161, Application 569, Infrastructure 65, UI.Controls 465, Presentation 648 – all passing).
+
 ## 2026-12-14
 - **Công nợ KH screen** (new "Công nợ KH" item under Đối tác, for `customers.collect`, `customers.credit` or `reports.view`): KPI cards Tổng nợ phải thu, Đã thu nợ trong kỳ, Vượt hạn mức (red when any) and Nợ lớn nhất; a "Khách đang nợ" tab (largest first, hạn mức, "Còn được nợ …" / "Vượt hạn mức …" in red, last activity) and a "Phiếu thu nợ" tab for the chosen period with **Hủy phiếu thu** (reason required; for cash the prompt warns the money leaves the drawer if that shift is still open). F7 **Sổ công nợ** shows opening / increase / decrease / closing with the running balance.
 - **Thu nợ (F6)** on the tested `CustomerCollectionPresenter` / `CustomerCollectionDraft`: the debt is re-read before the dialog opens and again before the confirmation – a sale on account at the till meanwhile is shown ("Thu hết" follows it) instead of being collected blindly; "Thu một nửa" rounds to 1.000 ₫, cash goes into the cashier's open shift (the dialog says so), transfers take a reference, and the toast says whether the customer is now clear.

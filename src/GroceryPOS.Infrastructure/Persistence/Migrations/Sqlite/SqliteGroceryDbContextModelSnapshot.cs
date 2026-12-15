@@ -1816,6 +1816,10 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.Sqlite
                                 .HasPrecision(18, 3)
                                 .HasColumnType("TEXT");
 
+                            b1.Property<decimal>("DebtRefunds")
+                                .HasPrecision(18, 3)
+                                .HasColumnType("TEXT");
+
                             b1.Property<decimal>("DiscountTotal")
                                 .HasPrecision(18, 3)
                                 .HasColumnType("TEXT");

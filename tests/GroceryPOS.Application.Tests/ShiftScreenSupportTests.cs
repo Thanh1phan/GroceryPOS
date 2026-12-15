@@ -253,4 +253,20 @@ public class ShiftScreenSupportTests
         Assert.True((await Sut().CheckoutAsync(request)).IsSuccess);
         Assert.Equal(2, sales.All.Count);
     }
+
+    [Fact]
+    public void Report_lists_sales_on_account_and_returns_set_against_debt_only_when_there_are_any()
+    {
+        string Print(ShiftSummaryDto s) => ReceiptFormatter.ToText(
+            ShiftReportFormatter.Format(s, StoreProfile.Default, 48, TimeSpan.FromHours(7), Opened.AddHours(2)));
+
+        var plain = Summary();
+        Assert.DoesNotContain("Ghi nợ", Print(plain));
+        Assert.DoesNotContain("trừ công nợ", Print(plain));
+
+        var credit = Print(plain with { Totals = plain.Totals with { SalesTotal = 3_500_000, DebtRefunds = 30_000 } });
+        Assert.Matches(@"Ghi nợ \(chưa thu\) +300\.000", credit);
+        Assert.Matches(@"Trả hàng trừ công nợ +-30\.000", credit);
+        Assert.Matches(@"Trả hàng \(1 phiếu\) +-50\.000", credit);
+    }
 }

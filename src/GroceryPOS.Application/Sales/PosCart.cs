@@ -7,10 +7,23 @@ using GroceryPOS.Domain.Sales;
 namespace GroceryPOS.Application.Sales;
 
 /// <summary>Member attached to the cart at the counter (looked up by phone).</summary>
-public sealed record PosCustomer(int Id, string Code, string Name, string? Phone, int LoyaltyPoints)
+public sealed record PosCustomer(
+    int Id,
+    string Code,
+    string Name,
+    string? Phone,
+    int LoyaltyPoints,
+    decimal CreditLimit = 0,
+    decimal DebtBalance = 0)
 {
+    /// <summary>The store sells to this customer on account (hạn mức ghi nợ &gt; 0).</summary>
+    public bool AllowsCredit => CreditLimit > 0;
+
+    /// <summary>Còn được nợ: how much more can be put on account, as of the last time the customer was read.</summary>
+    public decimal AvailableCredit => Math.Max(0, CreditLimit - DebtBalance);
+
     public static PosCustomer From(Customer customer) =>
-        new(customer.Id, customer.Code, customer.Name, customer.Phone, customer.LoyaltyPoints);
+        new(customer.Id, customer.Code, customer.Name, customer.Phone, customer.LoyaltyPoints, customer.CreditLimit, customer.DebtBalance);
 }
 
 /// <summary>One cart row. Amounts follow exactly the same rules as <see cref="SaleLine"/>.</summary>
@@ -83,7 +96,16 @@ public sealed class PosCart
 
     public PaymentMethod PaymentMethod { get; private set; } = PaymentMethod.Cash;
 
-    /// <summary>Cash handed over by the customer. Null means "exact amount" (khách đưa đủ).</summary>
+    /// <summary>
+    /// "Ghi nợ" is on: whatever the customer does not pay now goes on their account. The tender is then a part payment
+    /// (khách trả trước) with any method, and an empty amount means nothing is paid now.
+    /// </summary>
+    public bool IsOnAccount { get; private set; }
+
+    /// <summary>
+    /// Amount handed over by the customer. Null means "exact amount" (khách đưa đủ) – or nothing at all while
+    /// <see cref="IsOnAccount"/> is on.
+    /// </summary>
     public decimal? CashTendered { get; private set; }
 
     /// <summary>Transfer/card reference (mã giao dịch), optional.</summary>
@@ -128,9 +150,24 @@ public sealed class PosCart
     }
 
     /// <summary>Amount the customer pays with the selected method (cash: what was handed over).</summary>
-    public decimal AmountPaid => PaymentMethod == PaymentMethod.Cash ? CashTendered ?? Total : Total;
+    public decimal AmountPaid => (PaymentMethod, IsOnAccount) switch
+    {
+        (PaymentMethod.Cash, false) => CashTendered ?? Total,
+        (PaymentMethod.Cash, true) => CashTendered ?? 0,
+        (_, true) => Math.Min(CashTendered ?? 0, Total),
+        _ => Total,
+    };
 
-    public decimal AmountDue => Math.Max(0, Total - AmountPaid);
+    /// <summary>Part of the total put on the customer's account (0 when "Ghi nợ" is off or everything is paid now).</summary>
+    public decimal OnAccountAmount => IsOnAccount ? Math.Max(0, Total - AmountPaid) : 0;
+
+    /// <summary>What the customer will owe after this sale.</summary>
+    public decimal DebtAfterSale => (Customer?.DebtBalance ?? 0) + OnAccountAmount;
+
+    /// <summary>The least the customer has to pay now so the rest fits their credit limit.</summary>
+    public decimal MinimumPrepayment => IsOnAccount ? Math.Max(0, Total - (Customer?.AvailableCredit ?? 0)) : 0;
+
+    public decimal AmountDue => Math.Max(0, Total - AmountPaid - OnAccountAmount);
 
     /// <summary>Tiền thừa trả khách – only cash produces change.</summary>
     public decimal Change => PaymentMethod == PaymentMethod.Cash ? Math.Max(0, AmountPaid - Total) : 0;
@@ -156,6 +193,11 @@ public sealed class PosCart
             if (AmountDue > 0)
             {
                 return $"Khách còn thiếu {Vnd.Format(AmountDue)}.";
+            }
+
+            if (OnAccountAmount > 0 && AmountPaid < MinimumPrepayment)
+            {
+                return $"Vượt hạn mức ghi nợ – khách cần trả trước ít nhất {Vnd.Format(MinimumPrepayment)}.";
             }
 
             return null;
@@ -241,6 +283,11 @@ public sealed class PosCart
             PointsToRedeem = 0;
         }
 
+        if (Customer?.Id != customer.Id || !customer.AllowsCredit)
+        {
+            IsOnAccount = false; // "Ghi nợ" was agreed for one particular customer
+        }
+
         Customer = customer;
         OnChanged();
     }
@@ -248,6 +295,7 @@ public sealed class PosCart
     public void DetachCustomer()
     {
         Customer = null;
+        IsOnAccount = false;
         PointsToRedeem = 0;
         OnChanged();
     }
@@ -294,7 +342,37 @@ public sealed class PosCart
         OnChanged();
     }
 
-    /// <summary>Cash handed over; null or 0 means "exact amount".</summary>
+    /// <summary>
+    /// Turns "Ghi nợ" on or off. A smaller amount already typed as "khách đưa" stays as the part paid now; one that
+    /// covers the whole bill is dropped, otherwise nothing would be left to put on account.
+    /// </summary>
+    public void SetOnAccount(bool onAccount)
+    {
+        if (onAccount)
+        {
+            if (Customer is null)
+            {
+                throw new DomainException("sale.on_account", "Vui lòng chọn khách hàng trước khi ghi nợ.");
+            }
+
+            if (!Customer.AllowsCredit)
+            {
+                throw new DomainException(
+                    "customer.credit",
+                    $"Khách hàng \"{Customer.Name}\" chưa được phép mua ghi nợ. Đặt hạn mức ghi nợ ở màn hình Khách hàng.");
+            }
+
+            if (CashTendered >= Total)
+            {
+                CashTendered = null;
+            }
+        }
+
+        IsOnAccount = onAccount;
+        OnChanged();
+    }
+
+    /// <summary>Cash handed over; null or 0 means "exact amount" (nothing paid now while "Ghi nợ" is on).</summary>
     public void SetCashTendered(decimal? amount)
     {
         if (amount is < 0)
@@ -326,6 +404,7 @@ public sealed class PosCart
         InvoiceDiscount = null;
         PointsToRedeem = 0;
         PaymentMethod = PaymentMethod.Cash;
+        IsOnAccount = false;
         CashTendered = null;
         PaymentReference = null;
         Note = null;
@@ -358,6 +437,7 @@ public sealed class PosCart
         InvoiceDiscount = discount;
         PointsToRedeem = 0;
         PaymentMethod = PaymentMethod.Cash;
+        IsOnAccount = false;
         CashTendered = null;
         PaymentReference = null;
         Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
@@ -369,6 +449,27 @@ public sealed class PosCart
     /// common notes (e.g. 87.000 → 87.000, 90.000, 100.000, 200.000, 500.000).
     /// </summary>
     public IReadOnlyList<decimal> SuggestCashAmounts(int max = 5) => SuggestCashAmounts(Total, max);
+
+    /// <summary>
+    /// Quick "khách trả trước" buttons while "Ghi nợ" is on: the least the credit limit asks for (rounded up to
+    /// 1.000 ₫), then common notes between that and the total.
+    /// </summary>
+    public IReadOnlyList<decimal> SuggestPrepayments(int max = 5)
+    {
+        if (!IsOnAccount || max <= 0)
+        {
+            return Array.Empty<decimal>();
+        }
+
+        var least = Math.Ceiling(MinimumPrepayment / 1_000m) * 1_000m;
+        return Notes
+            .Append(least)
+            .Where(a => a > 0 && a >= least && a < Total)
+            .Distinct()
+            .Order()
+            .Take(max)
+            .ToList();
+    }
 
     public static IReadOnlyList<decimal> SuggestCashAmounts(decimal total, int max = 5)
     {
@@ -421,11 +522,12 @@ public sealed class PosCart
             .Select(l => new CheckoutLine(l.Product.Id, l.Quantity, l.Discount))
             .ToList();
 
-        var payment = PaymentMethod == PaymentMethod.Cash
-            ? new PaymentInput(PaymentMethod.Cash, AmountPaid)
-            : new PaymentInput(PaymentMethod, Total, PaymentReference);
+        // Everything on account: no payment line at all.
+        PaymentInput[] payments = AmountPaid <= 0
+            ? []
+            : [new PaymentInput(PaymentMethod, AmountPaid, PaymentMethod == PaymentMethod.Cash ? null : PaymentReference)];
 
-        return new CheckoutRequest(lines, new[] { payment }, Customer?.Id, InvoiceDiscount, PointsToRedeem, Note);
+        return new CheckoutRequest(lines, payments, Customer?.Id, InvoiceDiscount, PointsToRedeem, Note, OnAccountAmount);
     }
 
     private void OnChanged()

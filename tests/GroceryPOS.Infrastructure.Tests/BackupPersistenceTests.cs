@@ -80,7 +80,7 @@ public sealed class BackupPersistenceTests : IDisposable
             Assert.Equal(BackupSchemaCompatibility.Current, inspection.Schema);
             Assert.Equal(0, inspection.Products);
             Assert.Equal(0, inspection.Sales);
-            Assert.EndsWith("_AddCustomerCredit", inspection.LatestMigration);
+            Assert.EndsWith("_AddShiftDebtRefunds", inspection.LatestMigration);
         }
 
         Assert.StartsWith(BackupFolder, backup.FullPath);

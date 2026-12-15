@@ -73,6 +73,9 @@ internal sealed class FakeCheckoutService : ICheckoutService
     public List<CheckoutRequest> Requests { get; } = new();
     public Error? FailWith { get; set; }
     public int PointsEarned { get; set; }
+
+    /// <summary>What the customer owed before the sale (for the reported balance).</summary>
+    public decimal DebtBefore { get; set; }
     public List<LowStockAlert> LowStock { get; } = new();
 
     public Task<Result<CheckoutReceipt>> CheckoutAsync(CheckoutRequest request, CancellationToken cancellationToken = default)
@@ -87,7 +90,8 @@ internal sealed class FakeCheckoutService : ICheckoutService
         var code = $"HD261128-{Requests.Count:0000}";
         return Task.FromResult(Result.Success(new CheckoutReceipt(
             Requests.Count, code, DateTimeOffset.UnixEpoch, Total, paid, Math.Max(0, paid - Total), 0, 0,
-            PointsEarned, request.PointsToRedeem, null, LowStock.ToList())));
+            PointsEarned, request.PointsToRedeem, null, LowStock.ToList(),
+            request.OnAccountAmount, request.OnAccountAmount > 0 ? DebtBefore + request.OnAccountAmount : null)));
     }
 
     /// <summary>The total the fake reports (tests set it to the cart total).</summary>

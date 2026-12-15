@@ -33,20 +33,35 @@ public sealed record PosBoard(
     IReadOnlyList<decimal> QuickCash,
     string Change,
     string Blocker,
-    bool CanPay)
+    bool CanPay,
+    string CreditInfo,
+    Tone CreditTone,
+    bool ShowOnAccount,
+    bool CanToggleOnAccount,
+    bool IsOnAccount,
+    string ChangeCaption,
+    Tone ChangeTone)
 {
     public const string ShiftMissingBlocker = "Chưa mở ca bán hàng.";
 
     public bool IsCash => Method == PaymentMethod.Cash;
 
+    /// <summary>The amount box: cash handed over, or the part paid now (any method) while "Ghi nợ" is on.</summary>
+    public bool ShowTendered => IsCash || IsOnAccount;
+
+    public string TenderCaption => IsOnAccount ? "Khách trả trước (để trống = ghi nợ hết)" : "Khách đưa";
+
     /// <param name="canDiscount">The cashier has <c>sales.discount</c>.</param>
     /// <param name="shiftMissing">The store requires an open shift and the cashier has none.</param>
     /// <param name="busy">A payment is being saved: Thanh toán stays off.</param>
-    public static PosBoard From(PosCart cart, bool canDiscount, bool shiftMissing, bool busy)
+    /// <param name="canSellOnCredit">The cashier has <c>sales.credit</c>: "Ghi nợ" and the member's credit are shown.</param>
+    public static PosBoard From(PosCart cart, bool canDiscount, bool shiftMissing, bool busy, bool canSellOnCredit = false)
     {
         ArgumentNullException.ThrowIfNull(cart);
         var hasLines = !cart.IsEmpty;
         var member = cart.Customer;
+        var (creditInfo, creditTone) = canSellOnCredit ? Credit(cart) : (string.Empty, Tone.Muted);
+        var charging = cart.OnAccountAmount > 0;
         return new PosBoard(
             Lines: cart.Lines,
             CanEditLines: hasLines && !busy,
@@ -71,10 +86,46 @@ public sealed record PosBoard(
             Method: cart.PaymentMethod,
             CashTendered: cart.CashTendered,
             PaymentReference: cart.PaymentReference,
-            QuickCash: cart.PaymentMethod == PaymentMethod.Cash && hasLines ? cart.SuggestCashAmounts() : [],
-            Change: Vnd.Format(cart.Change),
+            QuickCash: !hasLines ? []
+                : cart.IsOnAccount ? cart.SuggestPrepayments()
+                : cart.PaymentMethod == PaymentMethod.Cash ? cart.SuggestCashAmounts()
+                : [],
+            Change: Vnd.Format(charging ? cart.OnAccountAmount : cart.Change),
             Blocker: shiftMissing ? ShiftMissingBlocker : hasLines ? cart.CheckoutBlocker ?? string.Empty : string.Empty,
-            CanPay: !busy && cart.CanCheckout && !shiftMissing);
+            CanPay: !busy && cart.CanCheckout && !shiftMissing,
+            CreditInfo: creditInfo,
+            CreditTone: creditTone,
+            ShowOnAccount: canSellOnCredit,
+            CanToggleOnAccount: hasLines && !busy,
+            IsOnAccount: cart.IsOnAccount,
+            ChangeCaption: charging ? "Ghi nợ cho khách" : "Tiền thừa trả khách",
+            ChangeTone: charging ? Tone.Warning : Tone.Success);
+    }
+
+    /// <summary>Đang nợ / hạn mức / còn được nợ – or the debt this sale leads to while "Ghi nợ" is on.</summary>
+    private static (string Text, Tone Tone) Credit(PosCart cart)
+    {
+        if (cart.Customer is not { } member || (!member.AllowsCredit && member.DebtBalance <= 0))
+        {
+            return (string.Empty, Tone.Muted);
+        }
+
+        if (!member.AllowsCredit)
+        {
+            return ($"Đang nợ {Vnd.Format(member.DebtBalance)} · không cho ghi nợ thêm", Tone.Warning);
+        }
+
+        if (cart.OnAccountAmount > 0)
+        {
+            var over = cart.DebtAfterSale > member.CreditLimit;
+            return (
+                $"Nợ sau hóa đơn {Vnd.Format(cart.DebtAfterSale)} / hạn mức {Vnd.Format(member.CreditLimit)}",
+                over ? Tone.Danger : Tone.Warning);
+        }
+
+        return (
+            $"Đang nợ {Vnd.Format(member.DebtBalance)} / hạn mức {Vnd.Format(member.CreditLimit)} · còn được nợ {Vnd.Format(member.AvailableCredit)}",
+            member.AvailableCredit <= 0 ? Tone.Danger : Tone.Muted);
     }
 
     private static string Points(int points) => points.ToString("#,0", Vnd.Culture);
@@ -115,6 +166,10 @@ public static class PosTexts
 
     public const string NoDiscountPermission = "Bạn không có quyền giảm giá khi bán.";
 
+    public const string NoCreditPermission = "Bạn không có quyền bán ghi nợ.";
+
+    public const string CreditNeedsCustomer = "Chọn khách hàng (F5) trước khi ghi nợ.";
+
     public static string Minus(decimal amount) => amount == 0 ? Vnd.Format(0) : "−" + Vnd.Format(amount);
 
     public static string FormatDiscount(DiscountInput discount)
@@ -145,6 +200,15 @@ public static class PosTexts
         if (receipt.Change > 0)
         {
             text += $" · Tiền thừa {Vnd.Format(receipt.Change)}";
+        }
+
+        if (receipt.OnAccountAmount > 0)
+        {
+            text += $" · Ghi nợ {Vnd.Format(receipt.OnAccountAmount)}";
+            if (receipt.CustomerDebtBalance is { } debt)
+            {
+                text += $" (tổng nợ {Vnd.Format(debt)})";
+            }
         }
 
         if (receipt.PointsEarned > 0)

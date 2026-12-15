@@ -14,7 +14,7 @@ public enum ReportTab
     InventoryValue = 3,
 }
 
-/// <summary>One row of "Chi tiết theo ngày" (transfer and card shown together as "CK + thẻ").</summary>
+/// <summary>One row of "Chi tiết theo ngày" (transfer and card shown together as "CK + thẻ"; "Ghi nợ" is still to be collected).</summary>
 public sealed record RevenueRow(
     DateTime Date,
     int InvoiceCount,
@@ -27,7 +27,8 @@ public sealed record RevenueRow(
     decimal GrossProfit,
     decimal MarginPercent,
     decimal Cash,
-    decimal NonCash);
+    decimal NonCash,
+    decimal OnAccount = 0);
 
 /// <summary>Number formats shared by the report tabs.</summary>
 public static class ReportText
@@ -148,7 +149,8 @@ public sealed record RevenueBoard(
                 d.GrossProfit,
                 d.MarginPercent,
                 d.CashCollected,
-                d.TransferCollected + d.CardCollected))
+                d.TransferCollected + d.CardCollected,
+                d.OnAccountSales))
             .ToList();
 
         return new RevenueBoard(
