@@ -141,7 +141,7 @@ public sealed class SettingsPresenterTests
         Assert.True(view.State.CanSave);
         Assert.True(view.State.CanUndo);
         Assert.Contains("TẠP HÓA ÚT HAI", view.State.ReceiptPreview);
-        Assert.True(view.State.ReceiptPreview.Split('\n').Max(l => l.Length) <= ReceiptFormatter.ColumnsFor(58));
+        Assert.True(view.State.ReceiptPreview.Split(Environment.NewLine).Max(l => l.Length) <= ReceiptFormatter.ColumnsFor(58));
         Assert.Contains(view.State.Warnings, w => w.StartsWith("Không bắt buộc mở ca", StringComparison.Ordinal));
 
         view.Fields = view.Fields with { StoreName = "  " };
