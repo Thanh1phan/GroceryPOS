@@ -14,6 +14,12 @@ public static class StoreCalendar
     public static DateTimeOffset StartOf(DateOnly date, TimeSpan storeOffset) =>
         new(date.ToDateTime(TimeOnly.MinValue), storeOffset);
 
+    /// <summary>
+    /// Midnight (store time) at the start of the calendar day picked on screen. Only the date counts: a "local" value such
+    /// as <see cref="DateTime.Today"/> must not depend on – or be refused because of – the PC's own time zone.
+    /// </summary>
+    public static DateTimeOffset StartOf(DateTime day, TimeSpan storeOffset) => StartOf(DateOnly.FromDateTime(day), storeOffset);
+
     /// <summary>Store-local hour (0–23) of an instant.</summary>
     public static int HourOf(DateTimeOffset instant, TimeSpan storeOffset) => instant.ToOffset(storeOffset).Hour;
 }

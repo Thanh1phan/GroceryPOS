@@ -101,8 +101,8 @@ public sealed class ShiftPresenter : Presenter<IShiftView>
         {
             var offset = StoreOffset(sp);
             var result = await sp.GetRequiredService<IShiftService>().ListAsync(new ShiftFilter(
-                From: new DateTimeOffset(from, offset),
-                To: new DateTimeOffset(to, offset),
+                From: StoreCalendar.StartOf(from, offset),
+                To: StoreCalendar.StartOf(to, offset),
                 Status: filter.OnlyOpen ? ShiftStatus.Open : null));
             return (offset, result);
         });

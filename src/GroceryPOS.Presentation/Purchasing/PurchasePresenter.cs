@@ -103,7 +103,7 @@ public sealed class PurchasePresenter : Presenter<IPurchaseView>
             var suppliers = withSuppliers ? await sp.GetRequiredService<ISupplierService>().ListAsync() : null;
             var service = sp.GetRequiredService<IGoodsReceiptService>();
             var list = await service.SearchAsync(new GoodsReceiptFilter(
-                new DateTimeOffset(from, offset), new DateTimeOffset(to, offset), filter.SupplierId, filter.Status));
+                StoreCalendar.StartOf(from, offset), StoreCalendar.StartOf(to, offset), filter.SupplierId, filter.Status));
             var drafts = await service.SearchAsync(new GoodsReceiptFilter(Status: GoodsReceiptStatus.Draft));
             return (offset, suppliers, list, drafts);
         });

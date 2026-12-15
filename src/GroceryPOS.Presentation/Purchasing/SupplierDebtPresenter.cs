@@ -116,7 +116,7 @@ public sealed class SupplierDebtPresenter : Presenter<ISupplierDebtView>
             Result<IReadOnlyList<SupplierReturnSummary>>? returned = null;
             if (validPeriod)
             {
-                var filter = new SupplierDocumentFilter(new DateTimeOffset(from, offset), new DateTimeOffset(to, offset));
+                var filter = new SupplierDocumentFilter(StoreCalendar.StartOf(from, offset), StoreCalendar.StartOf(to, offset));
                 paid = await payments.SearchAsync(filter);
                 returned = CanReturn ? await sp.GetRequiredService<ISupplierReturnService>().SearchAsync(filter) : null;
             }

@@ -104,7 +104,7 @@ public sealed class CustomerDebtPresenter : Presenter<ICustomerDebtView>
             var debts = sp.GetRequiredService<ICustomerDebtService>();
             var receivables = withReceivables ? await debts.ListReceivablesAsync() : null;
             var paid = validPeriod
-                ? await debts.SearchPaymentsAsync(new CustomerDebtFilter(new DateTimeOffset(from, offset), new DateTimeOffset(to, offset)))
+                ? await debts.SearchPaymentsAsync(new CustomerDebtFilter(StoreCalendar.StartOf(from, offset), StoreCalendar.StartOf(to, offset)))
                 : null;
             return (offset, receivables, paid);
         });

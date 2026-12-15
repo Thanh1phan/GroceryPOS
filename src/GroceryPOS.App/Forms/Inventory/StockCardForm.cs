@@ -1,3 +1,4 @@
+using GroceryPOS.Application.Common;
 using GroceryPOS.Application.Formatting;
 using GroceryPOS.Application.Inventory;
 using GroceryPOS.Application.Sales;
@@ -117,8 +118,8 @@ internal sealed class StockCardForm : Form
         using var scope = _scopeFactory.CreateScope();
         var result = await scope.ServiceProvider.GetRequiredService<IInventoryService>().GetLedgerAsync(
             _productId,
-            new DateTimeOffset(fromDate, _storeOffset),
-            new DateTimeOffset(toDate, _storeOffset));
+            StoreCalendar.StartOf(fromDate, _storeOffset),
+            StoreCalendar.StartOf(toDate, _storeOffset));
         if (IsDisposed)
         {
             return;

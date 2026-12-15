@@ -88,5 +88,8 @@ internal sealed class FixedClock : TimeProvider
 {
     public DateTimeOffset Now { get; set; } = new(2026, 11, 20, 10, 0, 0, TimeSpan.FromHours(7));
 
+    /// <summary>Vietnam time, whatever the time zone of the machine running the tests.</summary>
+    public override TimeZoneInfo LocalTimeZone { get; } = TimeZoneInfo.CreateCustomTimeZone("VN", TimeSpan.FromHours(7), "VN", "VN");
+
     public override DateTimeOffset GetUtcNow() => Now.ToUniversalTime();
 }

@@ -146,8 +146,8 @@ public sealed class PriceHistoryPresenter : Presenter<IPriceHistoryView>
                     _offsetRead = true;
                 }
 
-                var from = From is { } day ? new DateTimeOffset(day, _storeOffset) : (DateTimeOffset?)null;
-                var to = To is { } last ? new DateTimeOffset(last.AddDays(1), _storeOffset) : (DateTimeOffset?)null;
+                var from = From is { } day ? StoreCalendar.StartOf(day, _storeOffset) : (DateTimeOffset?)null;
+                var to = To is { } last ? StoreCalendar.StartOf(last.AddDays(1), _storeOffset) : (DateTimeOffset?)null;
                 return await sp.GetRequiredService<IPriceHistoryService>().ListByProductAsync(Product.Id, from, to);
             });
         }
