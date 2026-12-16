@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-16
+- **Chuyển khoản by VietQR**: choosing Chuyển khoản at the till turns the customer screen into a large QR code with the exact amount, bank, account holder and transfer content. The code follows the cart while items are still being scanned, and shows only the part paid now when the rest is ghi nợ.
+- **Mã QR chuyển khoản (Ctrl+Q)** shows the same code at the counter for shops without a customer screen. It waits for scans still being looked up, and "Khách đã chuyển – Thanh toán (F9)" goes straight on to the payment. The app does not check the bank account: the cashier confirms the money arrived.
+- **Easier reconciliation**: the content ("TT261216174205") is kept as the payment reference when the cashier types none, so a line on the bank statement leads to its invoice.
+- **Credit receipts** print a code to pay that invoice's debt. Reprints leave it out, because the debt may have been paid meanwhile.
+- **Cấu hình › Chuyển khoản** (bank, account number, holder; audited): off until filled in, with a live code to try in a bank app before saving. 39 banks, with BINs from the State Bank of Vietnam list; CIMB and app-only banks (Cake, Timo…) are not included yet. New package: QRCoder 1.6.0 (MIT).
+- 35 new tests (Domain 161, Application 589, Infrastructure 65, UI.Controls 465, Presentation 664 – all passing).
+
 ## 2026-12-15
 - **Ghi nợ at the till** (Bán hàng, `sales.credit`): **Ctrl+G** "Ghi nợ phần chưa trả" puts what the customer does not pay now on their account. F8 becomes "Khách trả trước" and works with cash, transfer or card; leaving it empty charges the whole bill. The customer is re-read when it is turned on (a limit just set on Khách hàng applies at once) and after a refused payment.
 - **The member card shows the credit**: "Đang nợ … / hạn mức … · còn được nợ …", then "Nợ sau hóa đơn …" while selling on account. Over the limit, Thanh toán is blocked with "khách cần trả trước ít nhất …" and that amount is the first quick button.

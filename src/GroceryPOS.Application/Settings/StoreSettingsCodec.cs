@@ -1,5 +1,6 @@
 using System.Globalization;
 using GroceryPOS.Application.Formatting;
+using GroceryPOS.Application.Payments;
 
 namespace GroceryPOS.Application.Settings;
 
@@ -12,6 +13,7 @@ public static class StoreSettingsCodec
 {
     public const string StoreSection = "Cửa hàng";
     public const string ReceiptSection = "Hóa đơn";
+    public const string TransferSection = "Chuyển khoản";
     public const string LoyaltySection = "Tích điểm";
     public const string SalesSection = "Bán hàng";
 
@@ -24,6 +26,9 @@ public static class StoreSettingsCodec
         public const string ReceiptFooter = "receipt.footer";
         public const string ReceiptPaperWidth = "receipt.paper_width_mm";
         public const string ReceiptPreview = "receipt.preview_after_checkout";
+        public const string BankBin = "bank.bin";
+        public const string BankAccountNumber = "bank.account_number";
+        public const string BankAccountName = "bank.account_name";
         public const string VndPerPoint = "loyalty.vnd_per_point";
         public const string PointValue = "loyalty.point_value_vnd";
         public const string ReturnWindowDays = "sales.return_window_days";
@@ -54,6 +59,12 @@ public static class StoreSettingsCodec
             (s, v) => v is 58 or 80 ? s with { ReceiptPaperWidthMm = (int)v } : null, v => $"{v:0}mm"),
         Flag(Keys.ReceiptPreview, ReceiptSection, "Xem trước hóa đơn sau thanh toán", s => s.PreviewReceiptAfterCheckout,
             (s, v) => s with { PreviewReceiptAfterCheckout = v }),
+        new(Keys.BankBin, TransferSection, "Ngân hàng nhận chuyển khoản",
+            s => s.BankBin ?? string.Empty,
+            (s, v) => string.IsNullOrWhiteSpace(v) ? s with { BankBin = null } : VietQrBanks.Find(v) is { } bank ? s with { BankBin = bank.Bin } : null,
+            s => VietQrBanks.Find(s.BankBin)?.Name ?? "(không dùng)"),
+        Text(Keys.BankAccountNumber, TransferSection, "Số tài khoản", s => s.BankAccountNumber, (s, v) => s with { BankAccountNumber = Optional(v) }),
+        Text(Keys.BankAccountName, TransferSection, "Chủ tài khoản", s => s.BankAccountName, (s, v) => s with { BankAccountName = Optional(v) }),
         Number(Keys.VndPerPoint, LoyaltySection, "Số tiền cho 1 điểm", s => s.VndPerPoint,
             (s, v) => v >= 0 ? s with { VndPerPoint = v } : null, v => v == 0 ? "tắt tích điểm" : Vnd.Format(v)),
         Number(Keys.PointValue, LoyaltySection, "Giá trị 1 điểm khi đổi", s => s.PointValueVnd,

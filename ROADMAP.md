@@ -99,5 +99,6 @@ Checklist of milestones. Each daily run picks the next unchecked items.
 - [ ] Unit conversions (thùng / lốc / lon): several units and barcodes per product with conversion factors and own prices; stock kept in the base unit
 - [ ] Promotions (khuyến mãi): time-limited price, buy X get Y, combo price; applied automatically at checkout and shown on receipt and customer screen
 - [ ] Expiry tracking (hạn sử dụng): lot/expiry on goods receipt, near-expiry alerts on Tổng quan and Tồn kho, FEFO hint on stock out
-- [ ] Transfer payment QR (VietQR) on the customer screen and receipt from the store's bank account settings
+- [x] Transfer payment QR (VietQR): bank account on Cấu hình › Chuyển khoản with a live code to test, code with the amount on the customer screen and at the counter (Ctrl+Q), code to pay the debt on credit receipts (`Application.Payments`: `VietQr`, `VietQrBanks`, `TransferQr`, `QrMatrix`)
+- [ ] Banks missing from the VietQR list (CIMB, Cake, Ubank, Timo, …) once their BINs are confirmed with an official source
 - [ ] Barcode label printing for products without a manufacturer barcode (in-store codes, price labels)

@@ -1,3 +1,4 @@
+using GroceryPOS.App.Printing;
 using GroceryPOS.Application.Sales;
 using GroceryPOS.Presentation.Sales;
 using GroceryPOS.UI.Controls.Display.Core;
@@ -95,6 +96,11 @@ internal sealed class CustomerDisplayForm : Form, IThemeable
         {
             using var brush = new SolidBrush(PaintColor(fill.Paint));
             e.Graphics.FillRectangle(brush, ToDevice(fill.Bounds, scale));
+        }
+
+        if (_scene.Qr is { } qr)
+        {
+            QrPainter.Draw(e.Graphics, qr.Code, ToDevice(qr.Bounds, scale));
         }
 
         foreach (var text in _scene.Texts)

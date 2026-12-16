@@ -1,4 +1,5 @@
 using System.Drawing.Printing;
+using GroceryPOS.Application.Payments;
 using GroceryPOS.Application.Sales.Receipts;
 
 namespace GroceryPOS.App.Printing;
@@ -40,7 +41,7 @@ internal sealed class ReceiptPrintDocument : PrintDocument
         using var probe = CreateFont(FontStyle.Regular);
         LineHeight = probe.GetHeight(100);
 
-        var height = (int)Math.Ceiling(TopMargin + BottomMargin + (_lines.Count * LineHeight));
+        var height = (int)Math.Ceiling(TopMargin + BottomMargin + _lines.Sum(HeightOf));
         DefaultPageSettings.PaperSize = new PaperSize($"Hóa đơn {paperWidthMm}mm", (int)Math.Round(paperWidth), height);
         DefaultPageSettings.Margins = new Margins(side, side, TopMargin, BottomMargin);
         DefaultPageSettings.Landscape = false;
@@ -83,11 +84,21 @@ internal sealed class ReceiptPrintDocument : PrintDocument
 
         var y = 0f;
         var pageHeight = bounds.Height / scale;
-        while (_nextLine < _lines.Count && y + LineHeight <= pageHeight + 0.5f)
+        while (_nextLine < _lines.Count && (y == 0 || y + HeightOf(_lines[_nextLine]) <= pageHeight + 0.5f))
         {
             var line = _lines[_nextLine++];
-            graphics.DrawString(line.Text, line.IsBold ? bold : regular, Brushes.Black, 0, y, format);
-            y += LineHeight;
+            var height = HeightOf(line);
+            if (line.QrPayload is { } payload)
+            {
+                var left = Math.Max(0, (Math.Min(measured, bounds.Width / scale) - height) / 2f);
+                QrPainter.Print(graphics, QrMatrix.Encode(payload), left, y, height);
+            }
+            else
+            {
+                graphics.DrawString(line.Text, line.IsBold ? bold : regular, Brushes.Black, 0, y, format);
+            }
+
+            y += height;
         }
 
         graphics.Restore(state);
@@ -110,6 +121,8 @@ internal sealed class ReceiptPrintDocument : PrintDocument
 
         base.Dispose(disposing);
     }
+
+    private float HeightOf(ReceiptLine line) => line.QrPayload is null ? LineHeight : MmToHundredths(ReceiptFormatter.QrSizeMm);
 
     private Font CreateFont(FontStyle style) => new(FontFamilyName, FontSize, style, GraphicsUnit.Point);
 

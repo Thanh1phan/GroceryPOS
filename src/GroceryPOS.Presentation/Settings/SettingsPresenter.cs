@@ -53,6 +53,7 @@ public sealed class SettingsPresenter : Presenter<ISettingsView>
     [
         nameof(StoreSettings.StoreName), nameof(StoreSettings.Address), nameof(StoreSettings.Phone), nameof(StoreSettings.TaxCode),
         nameof(StoreSettings.ReceiptFooter), nameof(StoreSettings.ReceiptPaperWidthMm),
+        nameof(StoreSettings.BankBin), nameof(StoreSettings.BankAccountNumber), nameof(StoreSettings.BankAccountName),
         nameof(StoreSettings.VndPerPoint), nameof(StoreSettings.PointValueVnd),
         nameof(StoreSettings.ReturnWindowDays), nameof(StoreSettings.ShiftVarianceNoteThreshold),
     ];

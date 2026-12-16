@@ -1,3 +1,4 @@
+using GroceryPOS.Application.Payments;
 using GroceryPOS.Application.Sales;
 
 namespace GroceryPOS.Presentation.Sales;
@@ -43,6 +44,9 @@ public enum SceneAlign
     Right,
 }
 
+/// <summary>A QR code, drawn black on white in both themes.</summary>
+public sealed record SceneQr(QrMatrix Code, SceneRect Bounds);
+
 public sealed record SceneFill(ScenePaint Paint, SceneRect Bounds);
 
 /// <summary>
@@ -69,6 +73,9 @@ public enum CustomerDisplayArrangement
 
     /// <summary>Lines on the left, amount panel on the right (wide screens such as a 16:9 TV).</summary>
     SideBySide,
+
+    /// <summary>Paying by transfer: the VietQR code as large as it fits, with amount and account beside or below it.</summary>
+    Transfer,
 }
 
 /// <summary>
@@ -87,6 +94,8 @@ public sealed record CustomerDisplayScene(
     int HiddenLines,
     bool ShowsLastItem)
 {
+    public SceneQr? Qr { get; init; }
+
     /// <summary>Smallest list text, in pixels: below this the screen cannot be read from the other side of the counter.</summary>
     public const float MinUnit = 12f;
 
@@ -112,6 +121,11 @@ public sealed record CustomerDisplayScene(
         if (state.Mode == CustomerDisplayMode.Welcome)
         {
             return ComposeWelcome(state, width, height, unit);
+        }
+
+        if (state is { Mode: CustomerDisplayMode.Shopping, Transfer: { } transfer })
+        {
+            return ComposeTransfer(state, transfer, width, height, unit);
         }
 
         var sideBySide = width >= 900 && width >= height * 1.45f;
@@ -153,6 +167,75 @@ public sealed record CustomerDisplayScene(
             SceneInk.Accent,
             SceneAlign.Center);
         return builder.Build(CustomerDisplayArrangement.Welcome, unit, 0, 0, showsLastItem: false);
+    }
+
+    /// <summary>The lines give way: at this point the customer only needs the code and something to check it against.</summary>
+    private static CustomerDisplayScene ComposeTransfer(CustomerDisplayState state, TransferQr transfer, int width, int height, float unit)
+    {
+        while (true)
+        {
+            var builder = new Builder();
+            var pad = Px(unit * 1.2f);
+            var top = builder.Header(state.Headline, width, unit) + (pad / 2);
+            var area = new SceneRect(pad, top, Math.Max(1, width - (2 * pad)), Math.Max(1, height - top - (pad / 2)));
+            var beside = area.Width >= area.Height * 1.2f;
+
+            var rows = new List<(string Text, float Px, bool Bold, SceneInk Ink)>
+            {
+                ("Quét mã để chuyển khoản", unit * 1.1f, false, SceneInk.Muted),
+                (transfer.AmountText, unit * 2.6f, true, SceneInk.Accent),
+                (transfer.BankName, unit, false, SceneInk.Text),
+                (transfer.AccountNumber, unit * 1.2f, true, SceneInk.Text),
+                (transfer.AccountName, unit, false, SceneInk.Text),
+                ($"Nội dung: {transfer.Content}", unit * 0.95f, false, SceneInk.Muted),
+            };
+            if (!string.IsNullOrEmpty(state.FooterText))
+            {
+                rows.Add((state.FooterText, unit * 0.95f, false, SceneInk.Muted)); // trả trước … · ghi nợ …
+            }
+
+            rows.RemoveAll(r => r.Text.Length == 0);
+            var textHeight = rows.Sum(r => Px(r.Px * 1.45f));
+            var qr = beside
+                ? Math.Min(area.Height, Px(area.Width * 0.5f))
+                : Math.Min(area.Width, area.Height - textHeight - (pad / 2));
+            if (unit > MinUnit && (textHeight > area.Height || (!beside && qr < Math.Min(area.Width * 0.6f, area.Height * 0.5f))))
+            {
+                unit = Math.Max(MinUnit, unit * 0.9f);
+                continue;
+            }
+
+            qr = Math.Max(1, qr);
+            SceneRect code;
+            SceneRect texts;
+            if (beside)
+            {
+                code = new SceneRect(area.X, area.Y + ((area.Height - qr) / 2), qr, qr);
+                var left = code.Right + pad;
+                texts = new SceneRect(left, area.Y + Math.Max(0, (area.Height - textHeight) / 2), Math.Max(1, area.Right - left), textHeight);
+            }
+            else
+            {
+                var y = area.Y + Math.Max(0, (area.Height - qr - (pad / 2) - textHeight) / 2);
+                code = new SceneRect(area.X + ((area.Width - qr) / 2), y, qr, qr);
+                texts = new SceneRect(area.X, code.Bottom + (pad / 2), area.Width, textHeight);
+            }
+
+            var rowTop = texts.Y;
+            foreach (var row in rows)
+            {
+                var rowHeight = Px(row.Px * 1.45f);
+                builder.Text(row.Text, new SceneRect(texts.X, rowTop, texts.Width, rowHeight), row.Px, row.Px * 0.5f, row.Bold, row.Ink,
+                    beside ? SceneAlign.Left : SceneAlign.Center);
+                rowTop += rowHeight;
+            }
+
+            var lines = state.Lines.Count + state.EarlierLines;
+            return builder.Build(CustomerDisplayArrangement.Transfer, unit, 0, lines, showsLastItem: false) with
+            {
+                Qr = new SceneQr(QrMatrix.Encode(transfer.Payload), code),
+            };
+        }
     }
 
     private static CustomerDisplayScene? ComposeStacked(CustomerDisplayState state, int width, int height, float unit, bool force = false)

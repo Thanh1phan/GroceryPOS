@@ -1,6 +1,7 @@
 using GroceryPOS.Application.Abstractions;
 using GroceryPOS.Application.Common;
 using GroceryPOS.Application.Formatting;
+using GroceryPOS.Application.Payments;
 using GroceryPOS.Application.Sales;
 using GroceryPOS.Application.Sales.Receipts;
 using GroceryPOS.Application.Shifts;
@@ -77,6 +78,9 @@ public interface IPosView : IView
     /// <summary>Receipt print preview; true when it was printed.</summary>
     bool ShowReceipt(ReceiptData receipt, int paperWidthMm);
 
+    /// <summary>The VietQR code for the customer to scan; true when the cashier confirmed the money arrived.</summary>
+    bool ShowTransferQr(TransferQr transfer);
+
     /// <summary>Audible "no" for a scan that found nothing or a payment that cannot be made.</summary>
     void Beep();
 }
@@ -95,6 +99,8 @@ public sealed class PosPresenter : Presenter<IPosView>
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SalesOptions _options;
     private readonly StoreProfile _store;
+    private readonly TimeProvider _clock;
+    private string? _transferContent;
     private ShiftSummaryDto? _shift;
     private string? _shiftProblem;
     private bool _busy;
@@ -112,6 +118,7 @@ public sealed class PosPresenter : Presenter<IPosView>
         {
             _options = scope.ServiceProvider.GetService<SalesOptions>() ?? SalesOptions.Default;
             _store = scope.ServiceProvider.GetService<StoreProfile>() ?? StoreProfile.Default;
+            _clock = scope.ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
         }
 
         Cart = new PosCart(_options.Loyalty);
@@ -644,6 +651,69 @@ public sealed class PosPresenter : Presenter<IPosView>
         }
     }
 
+    /// <summary>
+    /// The transfer for what the customer pays now, or null (other method, nothing to pay, no account on Cấu hình). Its
+    /// content ("TT261216174205") stays the same for the whole sale, so a code scanned early still matches the invoice.
+    /// </summary>
+    private TransferQr? CurrentTransfer()
+    {
+        if (Cart.IsEmpty)
+        {
+            _transferContent = null;
+            return null;
+        }
+
+        if (Cart.PaymentMethod != PaymentMethod.BankTransfer || Cart.AmountPaid <= 0)
+        {
+            return null;
+        }
+
+        _transferContent ??= "TT" + _clock.GetUtcNow().ToOffset(_options.StoreUtcOffset)
+            .ToString("yyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture);
+        return TransferQr.For(_store, Cart.AmountPaid, _transferContent);
+    }
+
+    /// <summary>
+    /// Ctrl+Q: shows the VietQR code at the counter (shops without a customer screen). Waits for scans still being looked
+    /// up so the amount is final; "Khách đã chuyển" goes straight on to the payment.
+    /// </summary>
+    public async Task ShowTransferQrAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        var paid = false;
+        await _gate.WaitAsync();
+        try
+        {
+            if (!ViewAlive || _busy)
+            {
+                return;
+            }
+
+            if (CurrentTransfer() is { } transfer)
+            {
+                paid = View.ShowTransferQr(transfer);
+            }
+            else
+            {
+                View.ShowStatus(TransferQr.For(_store) is null ? PosTexts.NoTransferAccount : PosTexts.ChooseTransferFirst, Tone.Warning);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+            FocusScanIfAlive();
+        }
+
+        if (paid && ViewAlive)
+        {
+            await CheckoutAsync();
+        }
+    }
+
     // ---- Checkout ----------------------------------------------------------------------------------
 
     /// <summary>
@@ -694,7 +764,14 @@ public sealed class PosPresenter : Presenter<IPosView>
                 return;
             }
 
-            var result = await UseAsync<ICheckoutService, Result<CheckoutReceipt>>(s => s.CheckoutAsync(request.Value));
+            var payment = request.Value;
+            if (CurrentTransfer() is { } transfer)
+            {
+                // No bank reference typed: keep the content of the code shown, so the invoice can be found from the statement.
+                payment = payment with { Payments = payment.Payments.Select(p => p with { Reference = p.Reference ?? transfer.Content }).ToList() };
+            }
+
+            var result = await UseAsync<ICheckoutService, Result<CheckoutReceipt>>(s => s.CheckoutAsync(payment));
             if (!ViewAlive)
             {
                 return;
@@ -1025,7 +1102,10 @@ public sealed class PosPresenter : Presenter<IPosView>
             return; // keep "Cảm ơn quý khách / tiền thừa" until the next scan
         }
 
-        _display = CustomerDisplayState.FromCart(Cart, _store.Name, _lastTouched is { } t && Cart.Lines.Contains(t) ? t : null);
+        _display = CustomerDisplayState.FromCart(Cart, _store.Name, _lastTouched is { } t && Cart.Lines.Contains(t) ? t : null) with
+        {
+            Transfer = CurrentTransfer(),
+        };
         View.ShowCustomerDisplay(_display);
     }
 
@@ -1037,6 +1117,6 @@ public sealed class PosPresenter : Presenter<IPosView>
         }
 
         PushDisplay();
-        View.ShowBoard(PosBoard.From(Cart, CanDiscount, ShiftMissing, _busy, CanSellOnCredit));
+        View.ShowBoard(PosBoard.From(Cart, CanDiscount, ShiftMissing, _busy, CanSellOnCredit, CurrentTransfer() is not null));
     }
 }

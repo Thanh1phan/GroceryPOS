@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using GroceryPOS.Application.Formatting;
+using GroceryPOS.Application.Payments;
 using GroceryPOS.Domain.Sales;
 
 namespace GroceryPOS.Application.Sales.Receipts;
@@ -17,6 +18,12 @@ public enum ReceiptLineStyle
 public sealed record ReceiptLine(string Text, ReceiptLineStyle Style = ReceiptLineStyle.Normal)
 {
     public bool IsBold => Style == ReceiptLineStyle.Bold;
+
+    /// <summary>
+    /// Set on the row that stands for a QR code: printers draw the code (<see cref="ReceiptFormatter.QrSizeMm"/> square)
+    /// instead of <see cref="Text"/>, which is only for text-only output.
+    /// </summary>
+    public string? QrPayload { get; init; }
 }
 
 /// <summary>
@@ -28,6 +35,9 @@ public static class ReceiptFormatter
 {
     public const int Columns80Mm = 48;
     public const int Columns58Mm = 32;
+
+    /// <summary>Printed size of a QR code, border included; fits both paper widths.</summary>
+    public const int QrSizeMm = 36;
 
     private static readonly CultureInfo Vi = Vnd.Culture;
 
@@ -211,6 +221,18 @@ public static class ReceiptFormatter
             Add(string.Empty);
             Add(string.Empty);
             Add(string.Empty);
+        }
+
+        // Not on reprints: the debt may have been paid meanwhile and the customer would pay twice.
+        if (receipt.OnAccountAmount > 0 && receipt.Status != SaleStatus.Voided && !receipt.IsReprint
+            && TransferQr.For(store, receipt.OnAccountAmount, $"TRA NO {receipt.Code}") is { } transfer)
+        {
+            Add(Rule('-', columns));
+            AddCentered($"Quét mã để trả nợ {transfer.AmountText}", ReceiptLineStyle.Bold);
+            output.Add(new ReceiptLine(Center("[ Mã VietQR ]", columns)) { QrPayload = transfer.Payload });
+            AddCentered($"{transfer.BankName} - {transfer.AccountNumber}");
+            AddCentered(transfer.AccountName);
+            AddCentered($"Nội dung: {transfer.Content}");
         }
 
         // ---- Footer -------------------------------------------------------------------------------

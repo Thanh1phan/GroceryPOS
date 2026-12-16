@@ -139,6 +139,15 @@ public sealed class PosPresenterTests
             return PrintAnswer;
         }
 
+        public bool TransferPaid { get; set; }
+        public List<GroceryPOS.Application.Payments.TransferQr> Transfers { get; } = new();
+
+        public bool ShowTransferQr(GroceryPOS.Application.Payments.TransferQr transfer)
+        {
+            Transfers.Add(transfer);
+            return TransferPaid;
+        }
+
         public void Beep() => Beeps++;
     }
 
@@ -147,11 +156,12 @@ public sealed class PosPresenterTests
         500_000, new ShiftTotals(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0, 0, 500_000, null, null, null, null, null, null, []);
 
     private static (TestHost Host, PosPresenter Presenter, FakePosView View) Create(
-        bool shiftOpen = true, bool requireShift = true, bool canDiscount = true, bool canCredit = false)
+        bool shiftOpen = true, bool requireShift = true, bool canDiscount = true, bool canCredit = false, StoreProfile? store = null)
     {
         string[] permissions = [.. canDiscount ? [Permissions.SalesDiscount] : Array.Empty<string>(), .. canCredit ? [Permissions.SalesOnCredit] : Array.Empty<string>()];
         var host = new TestHost(permissions);
         host.CurrentUser.Session = new UserSession(1, "an", "Thu ngân An", "Thu ngân", new HashSet<string>(), DateTimeOffset.UnixEpoch);
+        host.StoreProfile = store ?? StoreProfile.Default;
         host.SalesOptions = SalesOptions.Default with { RequireOpenShift = requireShift };
         host.Shifts.Current = new CurrentShiftDto(shiftOpen ? OpenShift() : null, 300_000);
         foreach (var product in new[] { Milk, Noodles, Noodles2 })
@@ -462,6 +472,95 @@ public sealed class PosPresenterTests
         await presenter.FindCustomerAsync("  ");
         Assert.Null(presenter.Cart.Customer);
         Assert.Equal("Khách lẻ", view.Board.CustomerInfo);
+    }
+
+    // ---- Transfer by VietQR ----------------------------------------------------------------------
+
+    private static async Task<(TestHost Host, PosPresenter Presenter, FakePosView View)> CreateWithBankAsync()
+    {
+        var created = Create(store: new StoreProfile { BankBin = "970436", BankAccountNumber = "0071000123456", BankAccountName = "NGUYEN THI BA" });
+        await created.Presenter.StartAsync();
+        return created;
+    }
+
+    [Fact]
+    public async Task Choosing_transfer_puts_the_code_on_the_customer_screen_and_follows_the_total()
+    {
+        var (_, presenter, view) = await CreateWithBankAsync();
+        await presenter.ScanAsync("SUA01");
+        Assert.Null(view.Displays[^1].Transfer);
+        Assert.False(view.Board.CanShowTransferQr);
+
+        presenter.SetPaymentMethod(PaymentMethod.BankTransfer);
+        var first = view.Displays[^1].Transfer!;
+        await presenter.ScanAsync("MI01");
+        var second = view.Displays[^1].Transfer!;
+
+        Assert.True(view.Board.CanShowTransferQr);
+        Assert.Equal(32_000, first.Amount);
+        Assert.Equal(36_500, second.Amount);
+        Assert.Matches("^TT[0-9]{12}$", first.Content);
+        Assert.Equal(first.Content, second.Content);
+
+        presenter.SetPaymentMethod(PaymentMethod.Cash);
+        Assert.Null(view.Displays[^1].Transfer);
+    }
+
+    [Fact]
+    public async Task Confirming_the_code_pays_with_its_content_as_reference_and_the_next_sale_gets_a_new_one()
+    {
+        var (host, presenter, view) = await CreateWithBankAsync();
+        host.Checkout.Total = 32_000;
+        await presenter.ScanAsync("SUA01");
+        presenter.SetPaymentMethod(PaymentMethod.BankTransfer);
+
+        await presenter.ShowTransferQrAsync(); // closed without confirming
+        Assert.Empty(host.Checkout.Requests);
+
+        view.TransferPaid = true;
+        await presenter.ShowTransferQrAsync();
+
+        var payment = Assert.Single(Assert.Single(host.Checkout.Requests).Payments);
+        Assert.Equal(view.Transfers[^1].Content, payment.Reference);
+        Assert.Equal(CustomerDisplayMode.ThankYou, view.Displays[^1].Mode);
+        Assert.Null(view.Displays[^1].Transfer);
+
+        host.Clock.Now = host.Clock.Now.AddMinutes(1);
+        await presenter.ScanAsync("SUA01");
+        presenter.SetPaymentMethod(PaymentMethod.BankTransfer);
+        Assert.NotEqual(payment.Reference, view.Displays[^1].Transfer!.Content);
+    }
+
+    [Fact]
+    public async Task A_reference_typed_by_the_cashier_is_kept()
+    {
+        var (host, presenter, _) = await CreateWithBankAsync();
+        await presenter.ScanAsync("SUA01");
+        presenter.SetPaymentMethod(PaymentMethod.BankTransfer);
+        presenter.SetPaymentReference("FT2612345");
+
+        await presenter.CheckoutAsync();
+
+        Assert.Equal("FT2612345", host.Checkout.Requests[0].Payments[0].Reference);
+    }
+
+    [Fact]
+    public async Task Without_an_account_or_without_transfer_the_shortcut_explains_why()
+    {
+        var (host, presenter, view) = await CreateStartedAsync();
+        await presenter.ScanAsync("SUA01");
+        presenter.SetPaymentMethod(PaymentMethod.BankTransfer);
+        await presenter.ShowTransferQrAsync();
+        Assert.Equal((PosTexts.NoTransferAccount, Tone.Warning), view.Status);
+        Assert.False(view.Board.CanShowTransferQr);
+        await presenter.CheckoutAsync();
+        Assert.Null(host.Checkout.Requests[0].Payments[0].Reference);
+
+        var (_, withBank, bankView) = await CreateWithBankAsync();
+        await withBank.ScanAsync("SUA01");
+        await withBank.ShowTransferQrAsync();
+        Assert.Equal((PosTexts.ChooseTransferFirst, Tone.Warning), bankView.Status);
+        Assert.Empty(bankView.Transfers);
     }
 
     // ---- Checkout ------------------------------------------------------------------------------

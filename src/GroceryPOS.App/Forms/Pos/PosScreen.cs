@@ -1,4 +1,5 @@
 using GroceryPOS.Application.Formatting;
+using GroceryPOS.Application.Payments;
 using GroceryPOS.Application.Sales;
 using GroceryPOS.Application.Sales.Receipts;
 using GroceryPOS.Application.Shifts;
@@ -23,7 +24,7 @@ namespace GroceryPOS.App.Forms.Pos;
 /// Passive MVP view: the logic lives in <see cref="PosPresenter"/>, the cart in the UI-free <see cref="PosCart"/>,
 /// and everything beside the cart comes from the tested <see cref="PosBoard"/>. Keys:
 /// F2 quét mã · F3 tìm sản phẩm · F4 số lượng · F5 khách hàng · F6 giảm giá dòng · F7 giảm giá hóa đơn ·
-/// F8 khách đưa · Ctrl+G ghi nợ · F9 thanh toán · F10 lưu tạm đơn · F11 đơn đang chờ · F12 kiểm tra giá · Ctrl+P in lại hóa đơn ·
+/// F8 khách đưa · Ctrl+G ghi nợ · Ctrl+Q mã QR chuyển khoản · F9 thanh toán · F10 lưu tạm đơn · F11 đơn đang chờ · F12 kiểm tra giá · Ctrl+P in lại hóa đơn ·
 /// +/− số lượng · Delete xóa dòng · Esc hủy đơn. "Màn hình khách" opens the customer-facing display (second monitor).
 /// When <see cref="SalesOptions.RequireOpenShift"/> is on, the cashier is asked to open a shift on entry and cannot pay without one.
 /// </summary>
@@ -71,6 +72,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
     private readonly ModernCurrencyBox _tendered;
     private readonly FlowLayoutPanel _quickCash;
     private readonly ModernTextBox _reference;
+    private readonly ModernButton _transferQr;
     private readonly ToneLabel _changeCaption;
     private readonly ToneLabel _change;
     private readonly ToneLabel _blocker;
@@ -275,6 +277,9 @@ internal sealed class PosScreen : BaseUserControl, IPosView
             }
         };
 
+        _transferQr = new ModernButton { Text = "Mã QR chuyển khoản (Ctrl+Q)", Variant = ButtonVariant.Secondary, Dock = DockStyle.Fill, Height = 40, Visible = false };
+        _transferQr.Click += async (_, _) => await ShowTransferQrAsync();
+
         _change = Value(LabelTone.Success);
         _change.Font = ThemeFonts.Get(FontRole.Headline, FontStyle.Bold);
         _change.Height = 40;
@@ -322,6 +327,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
         AddSpan(side, _tenderCaption, 24);
         AddSpan(side, _tendered, 44);
         AddSpan(side, _quickCash);
+        AddSpan(side, _transferQr); // auto-size row: no gap while hidden
         AddSpan(side, _reference, 44);
         AddSpan(side, _changeCaption, 24);
         AddSpan(side, _change, 44);
@@ -398,6 +404,9 @@ internal sealed class PosScreen : BaseUserControl, IPosView
             case Keys.Control | Keys.G:
                 _ = _presenter.ToggleOnAccountAsync();
                 return true;
+            case Keys.Control | Keys.Q:
+                _ = ShowTransferQrAsync();
+                return true;
             case Keys.F9:
                 _tendered.Commit();
                 _ = _presenter.CheckoutAsync();
@@ -429,6 +438,12 @@ internal sealed class PosScreen : BaseUserControl, IPosView
         }
 
         return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private Task ShowTransferQrAsync()
+    {
+        _tendered.Commit(); // a prepayment still being typed is part of the amount
+        return _presenter.ShowTransferQrAsync();
     }
 
     private void OnCellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
@@ -524,6 +539,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
             _tendered.Visible = board.ShowTendered;
             _quickCash.Visible = board.ShowTendered;
             _reference.Visible = !board.IsCash;
+            _transferQr.Visible = board.CanShowTransferQr;
             if (!_tendered.ContainsFocus && _tendered.ValueOrZero != (board.CashTendered ?? 0))
             {
                 _tendered.Value = board.CashTendered ?? 0;
@@ -729,6 +745,12 @@ internal sealed class PosScreen : BaseUserControl, IPosView
         using var preview = new ReceiptPreviewForm(receipt, paperWidthMm);
         preview.ShowDialog(this);
         return preview.Printed;
+    }
+
+    bool IPosView.ShowTransferQr(TransferQr transfer)
+    {
+        using var dialog = new TransferQrDialog(transfer);
+        return dialog.ShowDialog(this) == DialogResult.OK;
     }
 
     void IPosView.Beep() => System.Media.SystemSounds.Beep.Play();

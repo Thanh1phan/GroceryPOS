@@ -1,3 +1,5 @@
+using GroceryPOS.Application.Common;
+using GroceryPOS.Application.Payments;
 using GroceryPOS.Application.Sales;
 using GroceryPOS.Presentation.Sales;
 
@@ -153,6 +155,36 @@ public sealed class CustomerDisplaySceneTests
         Assert.DoesNotContain(scene.Texts, t => t.Text == state.FooterText); // already listed above
     }
 
+    private static CustomerDisplayState Transfer(string? footer = null) => Shopping(2) with
+    {
+        FooterText = footer,
+        Transfer = TransferQr.For(
+            new StoreProfile { BankBin = "970436", BankAccountNumber = "0071000123456", BankAccountName = "NGUYEN THI BA" },
+            70_000,
+            "TT261216174205"),
+    };
+
+    [Theory]
+    [MemberData(nameof(Sizes))]
+    public void A_transfer_shows_a_code_large_enough_to_scan(int width, int height)
+    {
+        var scene = CustomerDisplayScene.Compose(Transfer("Trả trước 70.000 ₫ · Ghi nợ 20.000 ₫"), width, height);
+
+        Assert.Equal(CustomerDisplayArrangement.Transfer, scene.Arrangement);
+        var qr = scene.Qr!;
+        Assert.Equal(qr.Bounds.Width, qr.Bounds.Height);
+        Assert.True(qr.Bounds.Width / qr.Code.Size >= 3, $"{qr.Bounds.Width} px for {qr.Code.Size} squares at {width}×{height}");
+        TextOf(scene, "70.000 ₫");
+        TextOf(scene, "0071000123456");
+        TextOf(scene, "NGUYEN THI BA");
+        TextOf(scene, "Nội dung: TT261216174205");
+        Assert.All(scene.Texts, t =>
+        {
+            var overlap = t.Bounds.X < qr.Bounds.Right && qr.Bounds.X < t.Bounds.Right && t.Bounds.Y < qr.Bounds.Bottom && qr.Bounds.Y < t.Bounds.Bottom;
+            Assert.False(overlap, $"'{t.Text}' covers the code at {width}×{height}");
+        });
+    }
+
     public static TheoryData<int, int> Sizes => new()
     {
         { 480, 320 },
@@ -178,6 +210,7 @@ public sealed class CustomerDisplaySceneTests
             Shopping(1),
             Shopping(25) with { DiscountText = "Tiết kiệm 10.000 ₫", MemberText = "Nguyễn Văn A · +21 điểm" },
             CustomerDisplayState.ThankYou("Tạp hóa", 87_000, 100_000, 13_000, 8),
+            Transfer("Trả trước 70.000 ₫ · Ghi nợ 20.000 ₫"),
         };
 
         foreach (var state in states)
@@ -186,6 +219,11 @@ public sealed class CustomerDisplaySceneTests
             if (state.Mode != CustomerDisplayMode.Welcome)
             {
                 Assert.Contains(scene.Texts, t => t.Text == state.AmountText);
+            }
+
+            if (scene.Qr is { Bounds: var code })
+            {
+                Assert.True(code.X >= 0 && code.Y >= 0 && code.Right <= width && code.Bottom <= height, $"code outside at {width}×{height}");
             }
 
             foreach (var text in scene.Texts)

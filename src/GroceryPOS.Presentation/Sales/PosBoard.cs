@@ -40,7 +40,8 @@ public sealed record PosBoard(
     bool CanToggleOnAccount,
     bool IsOnAccount,
     string ChangeCaption,
-    Tone ChangeTone)
+    Tone ChangeTone,
+    bool CanShowTransferQr = false)
 {
     public const string ShiftMissingBlocker = "Chưa mở ca bán hàng.";
 
@@ -55,7 +56,9 @@ public sealed record PosBoard(
     /// <param name="shiftMissing">The store requires an open shift and the cashier has none.</param>
     /// <param name="busy">A payment is being saved: Thanh toán stays off.</param>
     /// <param name="canSellOnCredit">The cashier has <c>sales.credit</c>: "Ghi nợ" and the member's credit are shown.</param>
-    public static PosBoard From(PosCart cart, bool canDiscount, bool shiftMissing, bool busy, bool canSellOnCredit = false)
+    /// <param name="transferQr">There is a VietQR code for what the customer pays now.</param>
+    public static PosBoard From(
+        PosCart cart, bool canDiscount, bool shiftMissing, bool busy, bool canSellOnCredit = false, bool transferQr = false)
     {
         ArgumentNullException.ThrowIfNull(cart);
         var hasLines = !cart.IsEmpty;
@@ -99,7 +102,8 @@ public sealed record PosBoard(
             CanToggleOnAccount: hasLines && !busy,
             IsOnAccount: cart.IsOnAccount,
             ChangeCaption: charging ? "Ghi nợ cho khách" : "Tiền thừa trả khách",
-            ChangeTone: charging ? Tone.Warning : Tone.Success);
+            ChangeTone: charging ? Tone.Warning : Tone.Success,
+            CanShowTransferQr: transferQr && !busy);
     }
 
     /// <summary>Đang nợ / hạn mức / còn được nợ – or the debt this sale leads to while "Ghi nợ" is on.</summary>
@@ -167,6 +171,10 @@ public static class PosTexts
     public const string NoDiscountPermission = "Bạn không có quyền giảm giá khi bán.";
 
     public const string NoCreditPermission = "Bạn không có quyền bán ghi nợ.";
+
+    public const string NoTransferAccount = "Chưa có tài khoản nhận chuyển khoản – nhập ở Cấu hình › Chuyển khoản.";
+
+    public const string ChooseTransferFirst = "Chọn \"Chuyển khoản\" và số tiền khách trả trước khi hiện mã QR.";
 
     public const string CreditNeedsCustomer = "Chọn khách hàng (F5) trước khi ghi nợ.";
 

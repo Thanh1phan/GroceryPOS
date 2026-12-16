@@ -27,4 +27,11 @@ public sealed record StoreProfile
 
     /// <summary>Show the print preview automatically after each checkout.</summary>
     public bool PreviewReceiptAfterCheckout { get; init; } = true;
+
+    /// <summary>BIN of the bank that receives transfers (<see cref="Payments.VietQrBanks"/>); blank = no VietQR.</summary>
+    public string? BankBin { get; init; }
+
+    public string? BankAccountNumber { get; init; }
+
+    public string? BankAccountName { get; init; }
 }

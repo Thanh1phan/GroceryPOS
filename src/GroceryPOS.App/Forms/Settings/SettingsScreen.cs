@@ -1,4 +1,5 @@
 using GroceryPOS.App.Forms.Pos;
+using GroceryPOS.Application.Payments;
 using GroceryPOS.Application.Sales.Receipts;
 using GroceryPOS.Application.Settings;
 using GroceryPOS.Application.Validation;
@@ -24,6 +25,7 @@ namespace GroceryPOS.App.Forms.Settings;
 /// </summary>
 internal sealed class SettingsScreen : BaseUserControl, ISettingsView
 {
+    private const string NoBank = "(Không dùng mã QR)";
     private const int Col = 8;
     private const int FullWidth = 560;
     private const int HalfWidth = 272;
@@ -49,6 +51,12 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
     private readonly RadioButton _paper80;
     private readonly RadioButton _paper58;
     private readonly CheckBox _previewAfterCheckout;
+
+    // Chuyển khoản
+    private readonly ModernComboBox _bank;
+    private readonly ModernTextBox _accountNumber;
+    private readonly ModernTextBox _accountName;
+    private readonly QrView _transferQr;
 
     // Tích điểm
     private readonly ModernCurrencyBox _vndPerPoint;
@@ -133,6 +141,28 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
         Hint(receipt, "Khi tắt, quầy bán hàng chuyển ngay sang khách tiếp theo; vẫn in lại được hóa đơn bất kỳ bằng Ctrl+P.", Col, 278, FullWidth);
         receipt.Controls.AddRange([_footer, _footerInfo, _paper80, _paper58, _previewAfterCheckout]);
 
+        // ---- Chuyển khoản -------------------------------------------------------------------------
+        var transferPage = Page("Chuyển khoản", Glyphs.Money, out var transfer);
+        Caption(transfer, "Ngân hàng nhận chuyển khoản", Col, 8);
+        _bank = new ModernComboBox { Location = new Point(Col, 30), Width = FullWidth };
+        _bank.Items.Add(NoBank);
+        _bank.Items.AddRange(VietQrBanks.All.Cast<object>().ToArray());
+        transfer.Controls.Add(_bank);
+        _accountNumber = Box(transfer, "Số tài khoản", Col, 88, HalfWidth, "0071000123456");
+        _accountName = Box(transfer, "Chủ tài khoản", RightColumn, 88, HalfWidth, "NGUYEN THI BA");
+        _transferQr = new QrView { Location = new Point(Col, 176), Size = new Size(240, 240), Text = "Nhập đủ thông tin để xem mã" };
+        var transferHelp = new ToneLabel
+        {
+            Text = "Trước khi lưu, hãy quét thử mã này bằng app ngân hàng và kiểm tra đúng tên chủ tài khoản.\r\n\r\n" +
+                   "Mã QR có sẵn số tiền hiện trên màn hình khách và ở quầy (Ctrl+Q) khi chọn Chuyển khoản, và được in trên hóa đơn ghi nợ để khách trả sau.\r\n\r\n" +
+                   "Chọn \"" + NoBank + "\" và xóa số tài khoản để tắt.",
+            AutoSize = false,
+            Location = new Point(Col + 256, 176),
+            Size = new Size(FullWidth - 256, 240),
+            Tone = LabelTone.Muted,
+        };
+        transfer.Controls.AddRange([_transferQr, transferHelp]);
+
         // ---- Tích điểm ----------------------------------------------------------------------------
         var loyaltyPage = Page("Tích điểm", Glyphs.People, out var loyalty);
         _vndPerPoint = Money(loyalty, "Số tiền mua để được 1 điểm", Col, 8, StoreSettingsValidator.MaxVndPerPoint);
@@ -176,6 +206,7 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
         _tabs = new ModernTabControl { Dock = DockStyle.Fill };
         _tabs.TabPages.Add(storePage);
         _tabs.TabPages.Add(receiptPage);
+        _tabs.TabPages.Add(transferPage);
         _tabs.TabPages.Add(loyaltyPage);
         _tabs.TabPages.Add(salesPage);
         _tabs.TabPages.Add(themePage);
@@ -218,13 +249,15 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
             [nameof(StoreSettings.Address)] = _address,
             [nameof(StoreSettings.Phone)] = _phone,
             [nameof(StoreSettings.TaxCode)] = _taxCode,
+            [nameof(StoreSettings.BankAccountNumber)] = _accountNumber,
+            [nameof(StoreSettings.BankAccountName)] = _accountName,
             [nameof(StoreSettings.VndPerPoint)] = _vndPerPoint,
             [nameof(StoreSettings.PointValueVnd)] = _pointValue,
             [nameof(StoreSettings.ReturnWindowDays)] = _returnDays,
             [nameof(StoreSettings.ShiftVarianceNoteThreshold)] = _varianceThreshold,
         };
 
-        foreach (var box in new ModernTextBox[] { _name, _address, _phone, _taxCode })
+        foreach (var box in new ModernTextBox[] { _name, _address, _phone, _taxCode, _accountNumber, _accountName })
         {
             box.InnerTextBox.TextChanged += (_, _) => OnEdited();
         }
@@ -235,6 +268,7 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
         }
 
         _footer.TextChanged += (_, _) => OnEdited();
+        _bank.SelectedIndexChanged += (_, _) => OnEdited();
         foreach (var check in new ButtonBase[] { _paper80, _paper58, _previewAfterCheckout, _requireOpenShift, _allowNegativeStock })
         {
             switch (check)
@@ -300,6 +334,9 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
             _paper58.Checked = settings.ReceiptPaperWidthMm <= 58;
             _paper80.Checked = settings.ReceiptPaperWidthMm > 58;
             _previewAfterCheckout.Checked = settings.PreviewReceiptAfterCheckout;
+            _bank.SelectedItem = VietQrBanks.Find(settings.BankBin) ?? (object)NoBank;
+            _accountNumber.Text = settings.BankAccountNumber ?? string.Empty;
+            _accountName.Text = settings.BankAccountName ?? string.Empty;
             _vndPerPoint.Value = settings.VndPerPoint;
             _pointValue.Value = settings.PointValueVnd;
             _returnDays.Value = settings.ReturnWindowDays;
@@ -322,6 +359,9 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
         ReceiptFooter = _footer.Text,
         ReceiptPaperWidthMm = _paper58.Checked ? 58 : 80,
         PreviewReceiptAfterCheckout = _previewAfterCheckout.Checked,
+        BankBin = (_bank.SelectedItem as VietQrBank)?.Bin,
+        BankAccountNumber = _accountNumber.Text,
+        BankAccountName = _accountName.Text,
         VndPerPoint = _vndPerPoint.ValueOrZero,
         PointValueVnd = _pointValue.ValueOrZero,
         ReturnWindowDays = (int)_returnDays.ValueOrZero,
@@ -344,6 +384,16 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
             }
         }
 
+        if (state.FieldErrors.TryGetValue(nameof(StoreSettings.BankBin), out var bankError))
+        {
+            _bank.SetError(bankError);
+        }
+        else
+        {
+            _bank.ClearValidation();
+        }
+
+        _transferQr.Payload = state.Transfer?.Payload;
         _footerInfo.Text = state.FooterInfo;
         _footerInfo.Tone = state.FooterTone.ToLabelTone();
         _loyaltySummary.Text = state.LoyaltySummary.Replace("\n", Environment.NewLine);
@@ -362,6 +412,7 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
         }
 
         _footer.Enabled = editable;
+        _bank.Enabled = editable;
         _paper58.Enabled = _paper80.Enabled = _previewAfterCheckout.Enabled = editable;
         _requireOpenShift.Enabled = _allowNegativeStock.Enabled = editable;
         _defaults.Enabled = editable;
@@ -373,6 +424,7 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
         {
             nameof(StoreSettings.ReceiptFooter) => _footer,
             nameof(StoreSettings.ReceiptPaperWidthMm) => _paper80,
+            nameof(StoreSettings.BankBin) => _bank,
             _ => _fieldBoxes.GetValueOrDefault(property),
         };
         if (field is null)

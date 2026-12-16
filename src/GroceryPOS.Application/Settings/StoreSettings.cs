@@ -1,4 +1,5 @@
 using GroceryPOS.Application.Common;
+using GroceryPOS.Application.Payments;
 using GroceryPOS.Application.Sales;
 using GroceryPOS.Domain.Partners;
 
@@ -28,6 +29,14 @@ public sealed record StoreSettings
     public int ReceiptPaperWidthMm { get; init; } = 80;
 
     public bool PreviewReceiptAfterCheckout { get; init; } = true;
+
+    // ---- Chuyển khoản ---------------------------------------------------------------------------------
+    /// <summary>Bank of the account that receives transfers; null turns the VietQR code off.</summary>
+    public string? BankBin { get; init; }
+
+    public string? BankAccountNumber { get; init; }
+
+    public string? BankAccountName { get; init; }
 
     // ---- Tích điểm ------------------------------------------------------------------------------------
     /// <summary>VND spent per earned point; 0 turns earning off.</summary>
@@ -63,6 +72,9 @@ public sealed record StoreSettings
             ReceiptFooter = store.ReceiptFooter,
             ReceiptPaperWidthMm = store.ReceiptPaperWidthMm <= 58 ? 58 : 80,
             PreviewReceiptAfterCheckout = store.PreviewReceiptAfterCheckout,
+            BankBin = store.BankBin,
+            BankAccountNumber = store.BankAccountNumber,
+            BankAccountName = store.BankAccountName,
             VndPerPoint = sales.Loyalty.VndPerPoint,
             PointValueVnd = sales.Loyalty.PointValueVnd,
             ReturnWindowDays = sales.ReturnWindowDays,
@@ -85,6 +97,9 @@ public sealed record StoreSettings
             ReceiptFooter = NormalizeFooter(ReceiptFooter),
             ReceiptPaperWidthMm = ReceiptPaperWidthMm,
             PreviewReceiptAfterCheckout = PreviewReceiptAfterCheckout,
+            BankBin = VietQrBanks.Find(BankBin)?.Bin,
+            BankAccountNumber = VietQr.NormalizeAccount(BankAccountNumber),
+            BankAccountName = VietQr.NormalizeHolder(BankAccountName),
         };
     }
 
@@ -110,6 +125,9 @@ public sealed record StoreSettings
         Phone = Clean(Phone),
         TaxCode = Clean(TaxCode),
         ReceiptFooter = NormalizeFooter(ReceiptFooter),
+        BankBin = VietQrBanks.Find(BankBin)?.Bin,
+        BankAccountNumber = VietQr.NormalizeAccount(BankAccountNumber),
+        BankAccountName = VietQr.NormalizeHolder(BankAccountName),
     };
 
     /// <summary>Footer lines trimmed, CR/LF unified to "\n", trailing empty lines dropped.</summary>

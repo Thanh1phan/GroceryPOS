@@ -96,6 +96,27 @@ public sealed class SettingsPresenterTests
     }
 
     [Fact]
+    public async Task The_transfer_code_appears_once_the_account_is_complete()
+    {
+        var (host, presenter, view) = await Loaded();
+        using var _h = host;
+        Assert.Null(view.State.Transfer);
+
+        view.Fields = view.Fields with { BankBin = "970436" };
+        presenter.Edited();
+        Assert.Null(view.State.Transfer);
+        Assert.False(view.State.CanSave);
+        await presenter.SaveAsync();
+        Assert.Equal(nameof(StoreSettings.BankAccountNumber), view.Focused[^1]);
+
+        view.Fields = view.Fields with { BankAccountNumber = "0071 000 123 456", BankAccountName = "Nguyễn Thị Ba" };
+        presenter.Edited();
+        Assert.Null(view.State.Transfer!.Amount);
+        Assert.True(await presenter.SaveAsync());
+        Assert.Equal("0071000123456", host.Settings.Stored.BankAccountNumber);
+    }
+
+    [Fact]
     public async Task Without_permission_nothing_is_loaded()
     {
         var (host, presenter, view) = Create(canManage: false);

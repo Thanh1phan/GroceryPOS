@@ -1,4 +1,5 @@
 using GroceryPOS.Application.Common;
+using GroceryPOS.Application.Payments;
 using GroceryPOS.Application.Sales.Receipts;
 using GroceryPOS.Application.Settings;
 using GroceryPOS.Application.Validation;
@@ -30,6 +31,9 @@ public sealed record SettingsFormState(
     public const string Unsaved = "Chưa lưu";
     public const string Saved = "Đã lưu";
     public const string Saving = "Đang lưu…";
+
+    /// <summary>Code for the edited account without an amount, to try with a bank app before saving; null when incomplete.</summary>
+    public TransferQr? Transfer { get; init; }
 
     private static readonly StoreSettingsValidator Validator = new();
 
@@ -97,7 +101,10 @@ public sealed record SettingsFormState(
             tone,
             changes,
             CanSave: saved is not null && !saving && valid && changes > 0,
-            CanUndo: saved is not null && !saving && changes > 0);
+            CanUndo: saved is not null && !saving && changes > 0)
+        {
+            Transfer = TransferQr.For(settings.ApplyTo(baseStore)),
+        };
     }
 
     /// <summary>The sample receipt for the preview and its print preview; a blank store name shows a placeholder.</summary>

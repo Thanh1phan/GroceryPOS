@@ -293,6 +293,30 @@ public class ReceiptFormatterTests
     }
 
     [Fact]
+    public void Credit_receipt_carries_a_code_to_pay_the_debt_but_never_twice()
+    {
+        var store = new StoreProfile { Name = "Cô Ba", BankBin = "970436", BankAccountNumber = "0071000123456", BankAccountName = "NGUYEN THI BA" };
+        var receipt = Sample() with { Store = store, OnAccountAmount = 60_300, Change = 0 };
+
+        var lines = ReceiptFormatter.Format(receipt, 32);
+
+        var code = Assert.Single(lines, l => l.QrPayload is not null);
+        Assert.Contains("540560300", code.QrPayload);
+        Assert.Contains("TRA NO " + receipt.Code.Replace("-", string.Empty), code.QrPayload);
+        Assert.Contains(lines, l => l.Text.Contains("Vietcombank - 0071000123456"));
+        Assert.All(lines, l => Assert.Equal(32, l.Text.Length));
+
+        ReceiptData[] without =
+        [
+            receipt with { IsReprint = true },
+            receipt with { Status = SaleStatus.Voided },
+            receipt with { OnAccountAmount = 0 },
+            receipt with { Store = StoreProfile.Default },
+        ];
+        Assert.All(without, r => Assert.DoesNotContain(ReceiptFormatter.Format(r, 48), l => l.QrPayload is not null));
+    }
+
+    [Fact]
     public void Paper_width_maps_to_columns_and_narrow_widths_are_rejected()
     {
         Assert.Equal(48, ReceiptFormatter.ColumnsFor(80));

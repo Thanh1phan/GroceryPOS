@@ -1,4 +1,5 @@
 using GroceryPOS.Application.Formatting;
+using GroceryPOS.Application.Payments;
 
 namespace GroceryPOS.Application.Sales;
 
@@ -35,6 +36,9 @@ public sealed record CustomerDisplayState(
 
     /// <summary>Cart lines older than <see cref="Lines"/> (left out by <c>maxLines</c>), so the screen can say "… và n mặt hàng trước".</summary>
     public int EarlierLines { get; init; }
+
+    /// <summary>The customer pays by transfer: the screen shows this VietQR instead of the lines.</summary>
+    public TransferQr? Transfer { get; init; }
 
     public static CustomerDisplayState Welcome(string storeName) => new(
         CustomerDisplayMode.Welcome,
