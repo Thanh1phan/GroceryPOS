@@ -10,7 +10,8 @@ public sealed record ParkedLine(
     string Unit,
     decimal UnitPrice,
     decimal Quantity,
-    DiscountInput? Discount);
+    DiscountInput? Discount,
+    int UnitFactor = 1);
 
 /// <summary>
 /// A cart put on hold (lưu tạm đơn) so the counter can serve the next customer – e.g. someone who went back to
@@ -129,7 +130,10 @@ public static class ParkedOrderRules
     public static bool IsStale(DateTimeOffset parkedAt, DateTimeOffset now) => now - parkedAt >= StaleAfter;
 
     internal static string PriceChanged(ParkedLine line, decimal newPrice) =>
-        $"Giá \"{line.Name}\" đã đổi: {Vnd.Format(line.UnitPrice)} → {Vnd.Format(newPrice)}.";
+        $"Giá \"{line.Name}\"{(line.UnitFactor == 1 ? "" : $" ({line.Unit})")} đã đổi: {Vnd.Format(line.UnitPrice)} → {Vnd.Format(newPrice)}.";
+
+    internal static string UnitGone(ParkedLine line) =>
+        $"\"{line.Name}\" không còn bán theo {line.Unit} {line.UnitFactor} nên đã bị bỏ khỏi đơn – quét lại nếu khách vẫn mua.";
 
     internal static string ProductGone(ParkedLine line) =>
         $"\"{line.Name}\" không còn kinh doanh nên đã bị bỏ khỏi đơn.";

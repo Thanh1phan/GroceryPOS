@@ -37,10 +37,10 @@ public sealed record ProductSearchRow(
 {
     public static ProductSearchRow From(PosProductDto product, decimal quantity)
     {
-        var stock = CustomerDisplayState.FormatQuantity(product.StockQuantity);
+        var stock = CustomerDisplayState.FormatQuantity(product.StockQuantity) + (product.IsBaseUnit ? string.Empty : $" {product.BaseUnitName}");
         var (text, tone) = product.StockQuantity <= 0
             ? ($"Hết ({stock})", Tone.Danger)
-            : quantity > product.StockQuantity
+            : product.ToBaseQuantity(quantity) > product.StockQuantity
                 ? ($"{stock} · không đủ", Tone.Warning)
                 : product.IsLowStock
                     ? ($"{stock} · sắp hết", Tone.Warning)
@@ -242,32 +242,33 @@ public sealed class ProductSearchPresenter : Presenter<IProductSearchView>
         }
 
         var shown = selected.Product;
-        if (fresh.IsFailure || fresh.Value.Id != shown.Id)
+        var current = fresh.IsSuccess && fresh.Value.Id == shown.Id ? shown.SameUnitOf(fresh.Value) : null;
+        if (current is null)
         {
             _rows = _rows.Where(r => r != selected).ToList();
             View.ShowResults(_rows, null);
             View.ShowStatus(
-                $"\"{shown.Name}\" không còn bán được: {(fresh.IsFailure ? fresh.Error.Message : "mã đã chuyển sang sản phẩm khác.")}",
+                $"\"{shown.Name}\" không còn bán được: {(fresh.IsFailure ? fresh.Error.Message : fresh.Value.Id != shown.Id ? "mã đã chuyển sang sản phẩm khác." : $"đơn vị \"{shown.Unit}\" vừa được thay đổi.")}",
                 Tone.Danger);
             return false;
         }
 
-        if (fresh.Value != shown)
+        if (current != shown)
         {
-            var row = ProductSearchRow.From(fresh.Value, Quantity);
+            var row = ProductSearchRow.From(current, Quantity);
             _rows = _rows.Select(r => r == selected ? row : r).ToList();
             View.ShowResults(_rows, row);
-            if (fresh.Value.SellPrice != shown.SellPrice)
+            if (current.SellPrice != shown.SellPrice)
             {
                 View.ShowStatus(
-                    $"Giá \"{shown.Name}\" vừa đổi từ {Vnd.Format(shown.SellPrice)} thành {Vnd.Format(fresh.Value.SellPrice)}. "
+                    $"Giá \"{shown.Name}\" vừa đổi từ {Vnd.Format(shown.SellPrice)} thành {Vnd.Format(current.SellPrice)}. "
                     + "Báo lại giá cho khách rồi nhấn Enter lần nữa.",
                     Tone.Warning);
                 return false;
             }
         }
 
-        Selected = new ProductSearchPick(fresh.Value, Quantity);
+        Selected = new ProductSearchPick(current, Quantity);
         return true;
     }
 

@@ -70,7 +70,7 @@ public sealed record CustomerDisplayState(
         var earlier = Math.Max(0, cart.Lines.Count - Math.Max(1, maxLines));
         var lines = cart.Lines
             .Skip(earlier)
-            .Select(l => new CustomerDisplayLine(l.Name, $"{FormatQuantity(l.Quantity)} × {Vnd.Format(l.UnitPrice)}", Vnd.Format(l.NetAmount)))
+            .Select(l => new CustomerDisplayLine(l.Name, $"{FormatQuantity(l.Quantity)}{(l.Product.IsBaseUnit ? "" : $" {l.Unit}")} × {Vnd.Format(l.UnitPrice)}", Vnd.Format(l.NetAmount)))
             .ToList();
 
         var discount = cart.TotalDiscount > 0 ? $"Tiết kiệm {Vnd.Format(cart.TotalDiscount)}" : null;

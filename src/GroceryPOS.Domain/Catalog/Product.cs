@@ -8,6 +8,11 @@ namespace GroceryPOS.Domain.Catalog;
 /// </summary>
 public sealed class Product : AuditableEntity
 {
+    /// <summary>Most conversion units one product can have (lốc, thùng, kiện… – more only confuses the counter).</summary>
+    public const int MaxUnits = 4;
+
+    private readonly List<ProductUnit> _units = new();
+
     private Product()
     {
     }
@@ -27,8 +32,11 @@ public sealed class Product : AuditableEntity
     public int CategoryId { get; private set; }
     public Category? Category { get; private set; }
 
-    /// <summary>Selling unit, e.g. "cái", "chai", "hộp", "kg".</summary>
+    /// <summary>Base selling unit, e.g. "cái", "chai", "hộp", "kg". Stock and cost are kept in this unit.</summary>
     public string Unit { get; private set; } = string.Empty;
+
+    /// <summary>Larger packs it is also sold in (đơn vị quy đổi), smallest first.</summary>
+    public IReadOnlyList<ProductUnit> Units => _units;
 
     public decimal CostPrice { get; private set; }
     public decimal SellPrice { get; private set; }
@@ -49,14 +57,72 @@ public sealed class Product : AuditableEntity
 
     public void UpdateInfo(string name, int categoryId, string unit)
     {
-        Name = Guard.NotEmpty(name, "product.name", "Tên sản phẩm không được để trống", 200);
+        var newName = Guard.NotEmpty(name, "product.name", "Tên sản phẩm không được để trống", 200);
         if (categoryId <= 0)
         {
             throw new DomainException("product.category", "Vui lòng chọn danh mục.");
         }
 
+        var baseUnit = Guard.NotEmpty(unit, "product.unit", "Đơn vị tính không được để trống", 20);
+        if (FindUnit(baseUnit) is { } conversion)
+        {
+            throw new DomainException(
+                "product.unit", $"\"{baseUnit}\" đang là đơn vị quy đổi (= {conversion.Factor} {Unit}) nên không thể làm đơn vị tính.");
+        }
+
+        Name = newName;
         CategoryId = categoryId;
-        Unit = Guard.NotEmpty(unit, "product.unit", "Đơn vị tính không được để trống", 20);
+        Unit = baseUnit;
+    }
+
+    /// <summary>The conversion unit called <paramref name="name"/>, or null (also for the base unit).</summary>
+    public ProductUnit? FindUnit(string? name) => _units.FirstOrDefault(u => ProductUnit.SameName(u.Name, name));
+
+    /// <summary>
+    /// Replaces the conversion units; nothing changes when one is invalid. Returns false when they are already exactly
+    /// these.
+    /// </summary>
+    public bool SetUnits(IEnumerable<ProductUnitSpec> specs)
+    {
+        ArgumentNullException.ThrowIfNull(specs);
+        var units = specs.Select(s => new ProductUnit(s)).OrderBy(u => u.Factor).ToList();
+        if (units.Count > MaxUnits)
+        {
+            throw new DomainException("product.unit", $"Mỗi sản phẩm có tối đa {MaxUnits} đơn vị quy đổi.");
+        }
+
+        for (var i = 0; i < units.Count; i++)
+        {
+            var unit = units[i];
+            if (ProductUnit.SameName(unit.Name, Unit))
+            {
+                throw new DomainException("product.unit", $"\"{unit.Name}\" đã là đơn vị tính của sản phẩm.");
+            }
+
+            if (units.Take(i).Any(u => ProductUnit.SameName(u.Name, unit.Name)))
+            {
+                throw new DomainException("product.unit", $"Đơn vị \"{unit.Name}\" bị nhập hai lần.");
+            }
+
+            if (units.Take(i).FirstOrDefault(u => u.Factor == unit.Factor) is { } same)
+            {
+                throw new DomainException("product.unit", $"\"{same.Name}\" và \"{unit.Name}\" cùng bằng {unit.Factor} {Unit}.");
+            }
+
+            if (unit.Barcode is not null && (unit.Barcode == Barcode || units.Take(i).Any(u => u.Barcode == unit.Barcode)))
+            {
+                throw new DomainException("product.barcode", $"Mã vạch \"{unit.Barcode}\" bị dùng cho hai đơn vị của sản phẩm.");
+            }
+        }
+
+        if (units.Select(u => u.ToSpec()).SequenceEqual(_units.OrderBy(u => u.Factor).Select(u => u.ToSpec())))
+        {
+            return false;
+        }
+
+        _units.Clear();
+        _units.AddRange(units);
+        return true;
     }
 
     public void SetBarcode(string? barcode)
@@ -65,6 +131,11 @@ public sealed class Product : AuditableEntity
         if (normalized is not null && !Catalog.Barcode.IsValid(normalized))
         {
             throw new DomainException("product.barcode", "Mã vạch không hợp lệ.");
+        }
+
+        if (normalized is not null && _units.FirstOrDefault(u => u.Barcode == normalized) is { } unit)
+        {
+            throw new DomainException("product.barcode", $"Mã vạch \"{normalized}\" đang dùng cho đơn vị \"{unit.Name}\" của sản phẩm này.");
         }
 
         Barcode = normalized;

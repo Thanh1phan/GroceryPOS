@@ -32,9 +32,22 @@ internal sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(p => p.Unit).HasMaxLength(20).IsRequired();
         builder.Property(p => p.VatRate).HasPrecision(5, 2);
         builder.HasOne(p => p.Category).WithMany().HasForeignKey(p => p.CategoryId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasMany(p => p.Units).WithOne().HasForeignKey(u => u.ProductId).OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(p => p.Units).HasField("_units").UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
         builder.Ignore(p => p.IsLowStock);
         builder.Ignore(p => p.UnitMargin);
         builder.HasAuditColumns();
+    }
+}
+
+internal sealed class ProductUnitConfiguration : IEntityTypeConfiguration<ProductUnit>
+{
+    public void Configure(EntityTypeBuilder<ProductUnit> builder)
+    {
+        builder.ToTable("ProductUnits");
+        builder.Property(u => u.Name).HasMaxLength(ProductUnit.NameMaxLength).IsRequired();
+        builder.Property(u => u.Barcode).HasMaxLength(Barcode.MaxLength);
+        builder.HasIndex(u => u.Barcode).IsUnique();
     }
 }
 

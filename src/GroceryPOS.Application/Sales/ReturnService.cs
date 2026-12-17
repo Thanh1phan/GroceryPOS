@@ -213,7 +213,7 @@ public sealed class ReturnService : IReturnService
         var restock = saleReturn.Lines
             .Where(l => l.Restock)
             .GroupBy(l => l.ProductId)
-            .ToDictionary(g => g.Key, g => (Quantity: g.Sum(l => l.Quantity), UnitCost: g.First().UnitCost));
+            .ToDictionary(g => g.Key, g => (Quantity: g.Sum(l => l.BaseQuantity), UnitCost: g.First().BaseUnitCost));
         var products = (await _products.GetByIdsAsync(restock.Keys, cancellationToken)).ToDictionary(p => p.Id);
         foreach (var (productId, (quantity, unitCost)) in restock)
         {

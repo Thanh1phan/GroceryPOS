@@ -119,8 +119,11 @@ public sealed class Sale : AuditableEntity
     public decimal CostTotal => _lines.Sum(l => l.CostAmount);
     public decimal Profit => _lines.Sum(l => l.Profit);
 
-    /// <summary>Adds a product, merging into an existing undiscounted line for the same product and price.</summary>
-    public SaleLine AddItem(Product product, decimal quantity = 1)
+    /// <summary>
+    /// Adds a product, merging into an existing undiscounted line for the same product, unit and price.
+    /// <paramref name="unit"/> is one of the product's conversion units (null = base unit).
+    /// </summary>
+    public SaleLine AddItem(Product product, decimal quantity = 1, ProductUnit? unit = null)
     {
         ArgumentNullException.ThrowIfNull(product);
         EnsureDraft();
@@ -134,8 +137,15 @@ public sealed class Sale : AuditableEntity
             throw new DomainException("sale.product", $"Sản phẩm \"{product.Name}\" đã ngừng kinh doanh.");
         }
 
+        if (unit is not null && !product.Units.Contains(unit))
+        {
+            throw new DomainException("sale.unit", $"\"{product.Name}\" không bán theo đơn vị \"{unit.Name}\".");
+        }
+
         var existing = _lines.FirstOrDefault(l =>
-            l.ProductId == product.Id && l.Discount.IsNone && l.UnitPrice == product.SellPrice);
+            l.ProductId == product.Id && l.Discount.IsNone
+            && l.UnitFactor == (unit?.Factor ?? 1)
+            && l.UnitPrice == (unit?.SellPrice ?? product.SellPrice));
         if (existing is not null)
         {
             existing.SetQuantity(existing.Quantity + quantity);
@@ -143,7 +153,7 @@ public sealed class Sale : AuditableEntity
             return existing;
         }
 
-        var line = new SaleLine(product, quantity);
+        var line = new SaleLine(product, quantity, unit);
         _lines.Add(line);
         Recalculate();
         return line;

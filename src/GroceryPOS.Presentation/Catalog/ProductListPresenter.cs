@@ -16,6 +16,9 @@ public interface IProductListView : IView
     /// <summary>Shows the (read-only) price history of <paramref name="product"/>.</summary>
     void OpenPriceHistory(ProductListItem product);
 
+    /// <summary>Opens the conversion-unit dialog (đơn vị quy đổi); true when it was saved.</summary>
+    bool OpenUnits(ProductUnitsDto product);
+
     /// <summary>Asks for the Excel file to import; null when cancelled.</summary>
     string? PickImportFile();
 
@@ -116,6 +119,36 @@ public sealed class ProductListPresenter : Presenter<IProductListView>
     {
         ArgumentNullException.ThrowIfNull(product);
         View.OpenPriceHistory(product);
+    }
+
+    /// <summary>Đơn vị quy đổi (lốc, thùng…), always from freshly read units.</summary>
+    public async Task EditUnitsAsync(ProductListItem product)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        if (!CanManage)
+        {
+            View.ShowWarning(NoPermission, Title);
+            return;
+        }
+
+        var units = await UseAsync<IProductUnitService, Result<ProductUnitsDto>>(s => s.GetAsync(product.Id));
+        if (!ViewAlive)
+        {
+            return;
+        }
+
+        if (units.IsFailure)
+        {
+            View.ShowWarning(units.Error.Message, Title);
+            await View.ReloadAsync();
+            return;
+        }
+
+        if (View.OpenUnits(units.Value) && ViewAlive)
+        {
+            View.ToastSuccess($"Đã lưu đơn vị quy đổi của {product.Name}.");
+            await View.ReloadAsync();
+        }
     }
 
     /// <summary>Stops selling an active product (after confirmation) or resumes an inactive one, then reloads.</summary>

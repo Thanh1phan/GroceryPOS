@@ -154,6 +154,11 @@ public sealed class ProductService : IProductService
             return ProductErrors.DuplicateBarcode(request.Barcode);
         }
 
+        if (Barcode.Normalize(request.Barcode) is { } ownBarcode && product.Units.FirstOrDefault(u => u.Barcode == ownBarcode) is { } ownUnit)
+        {
+            return Error.Conflict($"Mã vạch \"{ownBarcode}\" đang dùng cho đơn vị \"{ownUnit.Name}\" của sản phẩm này.");
+        }
+
         var priceChanged = request.CostPrice != product.CostPrice || request.SellPrice != product.SellPrice;
         if (priceChanged && !_currentUser.HasPermission(Permissions.PricesChange))
         {
@@ -220,7 +225,8 @@ public sealed class ProductService : IProductService
 
     private static ProductListItem ToListItem(Product product) => new(
         product.Id, product.Code, product.Barcode, product.Name, product.CategoryId, product.Category?.Name ?? string.Empty,
-        product.Unit, product.CostPrice, product.SellPrice, product.VatRate, product.StockQuantity, product.MinStockLevel, product.IsActive);
+        product.Unit, product.CostPrice, product.SellPrice, product.VatRate, product.StockQuantity, product.MinStockLevel, product.IsActive,
+        string.Join(", ", product.Units.OrderBy(u => u.Factor).Select(u => $"{u.Name} {u.Factor}")));
 
     private static ProductDetail ToDetail(Product product, string? categoryName = null) => new(
         product.Id, product.Code, product.Barcode, product.Name, product.CategoryId, categoryName ?? product.Category?.Name ?? string.Empty,

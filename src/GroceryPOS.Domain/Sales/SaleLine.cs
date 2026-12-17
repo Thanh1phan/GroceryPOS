@@ -17,15 +17,17 @@ public sealed class SaleLine : Entity
     {
     }
 
-    internal SaleLine(Product product, decimal quantity)
+    /// <param name="unit">Conversion unit sold (thùng, lốc…); null for the product's base unit.</param>
+    internal SaleLine(Product product, decimal quantity, ProductUnit? unit = null)
     {
         ProductId = product.Id;
         ProductCode = product.Code;
         ProductName = product.Name;
-        Barcode = product.Barcode;
-        Unit = product.Unit;
-        UnitPrice = product.SellPrice;
-        UnitCost = product.CostPrice;
+        Barcode = unit is null ? product.Barcode : unit.Barcode;
+        Unit = unit?.Name ?? product.Unit;
+        UnitFactor = unit?.Factor ?? 1;
+        UnitPrice = unit?.SellPrice ?? product.SellPrice;
+        UnitCost = product.CostPrice * UnitFactor;
         VatRate = product.VatRate;
         Discount = Discount.None;
         SetQuantity(quantity);
@@ -36,8 +38,17 @@ public sealed class SaleLine : Entity
     public string ProductCode { get; private set; } = string.Empty;
     public string ProductName { get; private set; } = string.Empty;
     public string? Barcode { get; private set; }
+
+    /// <summary>Unit sold: the base unit, or a conversion unit such as "thùng".</summary>
     public string Unit { get; private set; } = string.Empty;
+
+    /// <summary>Base units in one <see cref="Unit"/> (1 for the base unit).</summary>
+    public int UnitFactor { get; private set; } = 1;
+
+    /// <summary>Price of one <see cref="Unit"/>.</summary>
     public decimal UnitPrice { get; private set; }
+
+    /// <summary>Cost of one <see cref="Unit"/>.</summary>
     public decimal UnitCost { get; private set; }
     public decimal VatRate { get; private set; }
     public decimal Quantity { get; private set; }
@@ -51,6 +62,9 @@ public sealed class SaleLine : Entity
 
     /// <summary>Amount already refunded for this line through customer returns.</summary>
     public decimal RefundedAmount { get; private set; }
+
+    /// <summary>Quantity in the product's base unit: what leaves the stock.</summary>
+    public decimal BaseQuantity => ProductUnit.ToBaseQuantity(Quantity, UnitFactor);
 
     public decimal RemainingQuantity => Quantity - ReturnedQuantity;
 

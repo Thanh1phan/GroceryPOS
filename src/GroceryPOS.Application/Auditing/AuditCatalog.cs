@@ -60,6 +60,7 @@ public static class AuditCatalog
         new(AuditActions.ProductCreated, "Tạo sản phẩm", AuditCategory.Catalog, AuditSeverity.Info),
         new(AuditActions.ProductUpdated, "Sửa sản phẩm", AuditCategory.Catalog, AuditSeverity.Info),
         new(AuditActions.ProductStatusChanged, "Ngừng/bán lại sản phẩm", AuditCategory.Catalog, AuditSeverity.Info),
+        new(AuditActions.ProductUnitsChanged, "Sửa đơn vị quy đổi", AuditCategory.Catalog, AuditSeverity.Info),
         new(AuditActions.ProductImported, "Nhập sản phẩm từ Excel", AuditCategory.Catalog, AuditSeverity.Warning),
         new(AuditActions.ProductExported, "Xuất sản phẩm ra Excel", AuditCategory.ReportsAndData, AuditSeverity.Info),
         new(AuditActions.SupplierCreated, "Tạo nhà cung cấp", AuditCategory.Partners, AuditSeverity.Info),

@@ -33,7 +33,7 @@ internal sealed class ProductRepository : EfRepository<Product>, IProductReposit
     }
 
     public Task<Product?> GetByBarcodeAsync(string barcode, CancellationToken cancellationToken = default) =>
-        Query.FirstOrDefaultAsync(p => p.Barcode == barcode, cancellationToken);
+        Query.FirstOrDefaultAsync(p => p.Barcode == barcode || p.Units.Any(u => u.Barcode == barcode), cancellationToken);
 
     public Task<Product?> GetByCodeAsync(string code, CancellationToken cancellationToken = default)
     {
@@ -56,15 +56,15 @@ internal sealed class ProductRepository : EfRepository<Product>, IProductReposit
 
         var candidates = await Set.AsNoTracking()
             .Where(p => p.IsActive)
-            .Select(p => new { p.Id, p.Name, p.Code, p.Barcode })
+            .Select(p => new { p.Id, p.Name, p.Code, p.Barcode, UnitBarcodes = p.Units.Select(u => u.Barcode).ToList() })
             .ToListAsync(cancellationToken);
 
         var hitIds = candidates
-            .Where(c => SearchText.Matches(term, c.Name, c.Code, c.Barcode))
+            .Where(c => SearchText.Matches(term, [c.Name, c.Code, c.Barcode, .. c.UnitBarcodes]))
             .Select(c => new
             {
                 c.Id,
-                Rank = SearchText.Fold(c.Code) == folded || c.Barcode == term.Trim() ? 0
+                Rank = SearchText.Fold(c.Code) == folded || c.Barcode == term.Trim() || c.UnitBarcodes.Contains(term.Trim()) ? 0
                     : SearchText.Fold(c.Name).StartsWith(folded, StringComparison.Ordinal) ? 1
                     : 2,
                 c.Name,

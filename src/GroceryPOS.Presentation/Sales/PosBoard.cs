@@ -194,10 +194,34 @@ public static class PosTexts
     public static (string Text, Tone Tone) Added(PosCartLine line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        var text = $"Đã thêm {line.Name} × {Quantity(line.Quantity)} – {Vnd.Format(line.NetAmount)}";
-        return line.ExceedsStock
-            ? ($"{text} (vượt tồn kho: còn {Quantity(line.Product.StockQuantity)})", Tone.Warning)
-            : (text, Tone.Success);
+        var unit = line.Product.IsBaseUnit ? string.Empty : $" {line.Unit}";
+        var text = $"Đã thêm {line.Name} × {Quantity(line.Quantity)}{unit} – {Vnd.Format(line.NetAmount)}";
+        if (line.ExceedsStock)
+        {
+            return OverStock(text, line);
+        }
+
+        return (line.Product.HasUnits ? $"{text} · Ctrl+U bán theo {line.Product.NextUnit().Unit}" : text, Tone.Success);
+    }
+
+    /// <summary>"Bia Tiger: 1 thùng (= 24 lon) – 340.000 ₫" after switching units.</summary>
+    public static (string Text, Tone Tone) UnitChanged(PosCartLine line, bool discountDropped)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        var inBase = line.Product.IsBaseUnit ? string.Empty : $" (= {Quantity(line.BaseQuantity)} {line.Product.BaseUnitName})";
+        var text = $"{line.Name}: {Quantity(line.Quantity)} {line.Unit}{inBase} – {Vnd.Format(line.NetAmount)}";
+        if (discountDropped)
+        {
+            text += " · đã bỏ giảm giá của đơn vị cũ";
+        }
+
+        return line.ExceedsStock ? OverStock(text, line) : (text, discountDropped ? Tone.Warning : Tone.Success);
+    }
+
+    private static (string Text, Tone Tone) OverStock(string text, PosCartLine line)
+    {
+        var unit = line.Product.HasUnits ? $" {line.Product.BaseUnitName}" : string.Empty;
+        return ($"{text} (vượt tồn kho: còn {Quantity(line.Product.StockQuantity)}{unit})", Tone.Warning);
     }
 
     /// <summary>Success line after a payment: code, total, change, points earned and items running low.</summary>

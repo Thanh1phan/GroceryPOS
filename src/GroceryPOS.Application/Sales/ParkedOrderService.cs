@@ -73,7 +73,7 @@ public sealed class ParkedOrderService : IParkedOrderService
             _clock.GetUtcNow(),
             session.UserId,
             session.FullName,
-            cart.Lines.Select(l => new ParkedLine(l.Product.Id, l.Code, l.Name, l.Unit, l.UnitPrice, l.Quantity, l.Discount)).ToList(),
+            cart.Lines.Select(l => new ParkedLine(l.Product.Id, l.Code, l.Name, l.Unit, l.UnitPrice, l.Quantity, l.Discount, l.Product.UnitFactor)).ToList(),
             cart.Customer?.Id,
             cart.Customer?.Name,
             cart.Customer?.Phone,
@@ -114,7 +114,7 @@ public sealed class ParkedOrderService : IParkedOrderService
 
         var notices = new List<string>();
         var lines = new List<(PosProductDto, decimal, DiscountInput?)>();
-        var reportedPrice = new HashSet<int>();
+        var reportedPrice = new HashSet<(int, int)>();
         foreach (var line in order.Lines)
         {
             if (!products.TryGetValue(line.ProductId, out var product) || !product.IsActive)
@@ -123,12 +123,20 @@ public sealed class ParkedOrderService : IParkedOrderService
                 continue;
             }
 
-            if (product.SellPrice != line.UnitPrice && reportedPrice.Add(product.Id))
+            // The base unit may have been renamed since; a conversion unit must still hold the same number.
+            var dto = PosLookupService.ToDto(product).InUnit(line.UnitFactor == 1 ? null : line.Unit, line.UnitFactor);
+            if (dto is null)
             {
-                notices.Add(ParkedOrderRules.PriceChanged(line, product.SellPrice));
+                notices.Add(ParkedOrderRules.UnitGone(line));
+                continue;
             }
 
-            lines.Add((PosLookupService.ToDto(product), line.Quantity, line.Discount));
+            if (dto.SellPrice != line.UnitPrice && reportedPrice.Add((product.Id, line.UnitFactor)))
+            {
+                notices.Add(ParkedOrderRules.PriceChanged(line, dto.SellPrice));
+            }
+
+            lines.Add((dto, line.Quantity, line.Discount));
         }
 
         PosCustomer? customer = null;

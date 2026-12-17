@@ -9,7 +9,7 @@ public interface IPosLookupService
 {
     /// <summary>
     /// Resolves what the cashier scanned or typed in the POS input box: a barcode first, then a product code.
-    /// Only active products are returned.
+    /// Only active products are returned. The barcode of a conversion unit (thùng, lốc…) returns the product in that unit.
     /// </summary>
     Task<Result<PosProductDto>> FindForScanAsync(string input, CancellationToken cancellationToken = default);
 
@@ -57,7 +57,7 @@ public sealed class PosLookupService : IPosLookupService
             return new Error("sale.product", $"Sản phẩm \"{product.Name}\" đã ngừng kinh doanh.");
         }
 
-        return ToDto(product);
+        return ToScannedUnit(product, text);
     }
 
     public async Task<IReadOnlyList<PosProductDto>> SearchAsync(string term, int take = 20, CancellationToken cancellationToken = default)
@@ -69,7 +69,7 @@ public sealed class PosLookupService : IPosLookupService
         }
 
         var found = await _products.SearchAsync(text, Math.Clamp(take, 1, 100), cancellationToken);
-        return found.Where(p => p.IsActive).Select(ToDto).ToList();
+        return found.Where(p => p.IsActive).Select(p => ToScannedUnit(p, text)).ToList();
     }
 
     public async Task<Result<Customer>> FindCustomerByPhoneAsync(string phone, CancellationToken cancellationToken = default)
@@ -98,6 +98,18 @@ public sealed class PosLookupService : IPosLookupService
         return customer;
     }
 
+    /// <summary>The product in its base unit, with the other units it can be switched to.</summary>
     internal static PosProductDto ToDto(Product p) =>
-        new(p.Id, p.Code, p.Barcode, p.Name, p.Unit, p.SellPrice, p.VatRate, p.StockQuantity, p.IsLowStock);
+        new(p.Id, p.Code, p.Barcode, p.Name, p.Unit, p.SellPrice, p.VatRate, p.StockQuantity, p.IsLowStock,
+            Units: p.Units.Count == 0
+                ? null
+                : new PosUnitList(p.Units
+                    .Select(u => new PosUnit(u.Name, u.Factor, u.Barcode, u.SellPrice))
+                    .Prepend(new PosUnit(p.Unit, 1, p.Barcode, p.SellPrice))));
+
+    private static PosProductDto ToScannedUnit(Product product, string text)
+    {
+        var dto = ToDto(product);
+        return product.Units.FirstOrDefault(u => u.Barcode == text) is { } unit ? dto.InUnit(unit.Name)! : dto;
+    }
 }

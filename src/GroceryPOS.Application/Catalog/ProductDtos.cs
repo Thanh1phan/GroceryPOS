@@ -1,5 +1,6 @@
 namespace GroceryPOS.Application.Catalog;
 
+/// <param name="UnitsText">Conversion units, "lốc 6, thùng 24"; empty when sold in the base unit only.</param>
 public sealed record ProductListItem(
     int Id,
     string Code,
@@ -13,7 +14,8 @@ public sealed record ProductListItem(
     decimal VatRate,
     decimal StockQuantity,
     decimal MinStockLevel,
-    bool IsActive)
+    bool IsActive,
+    string UnitsText = "")
 {
     public bool IsLowStock => StockQuantity <= MinStockLevel;
 }

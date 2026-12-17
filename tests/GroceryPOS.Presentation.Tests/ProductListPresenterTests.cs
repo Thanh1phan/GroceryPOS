@@ -27,6 +27,14 @@ public sealed class ProductListPresenterTests
 
         public void OpenPriceHistory(ProductListItem product) => HistoryFor.Add(product);
 
+        public List<ProductUnitsDto> UnitsFor { get; } = new();
+
+        public bool OpenUnits(ProductUnitsDto product)
+        {
+            UnitsFor.Add(product);
+            return EditorResult;
+        }
+
         public string? PickImportFile() => FileToImport;
 
         public Task SaveExcelAsync(string suggestedFileName, byte[] content)
@@ -226,5 +234,35 @@ public sealed class ProductListPresenterTests
         Assert.Equal(new[] { ProductListPresenter.UnreadableFile }, view.FileProblems);
         Assert.Empty(view.Summaries);
         Assert.Equal(0, view.Reloads);
+    }
+
+    [Fact]
+    public async Task Units_dialog_gets_fresh_units_and_reloads_after_saving()
+    {
+        var (host, presenter, view) = Create();
+        using var _ = host;
+        var units = new ProductUnitsDto(7, "SUA01", "Sữa tươi Vinamilk 180ml", "hộp", 6_500, 8_000, []);
+        host.ProductUnits.Items[7] = units;
+
+        await presenter.EditUnitsAsync(Milk); // closed without saving
+        Assert.Equal([units], view.UnitsFor);
+        Assert.Equal(0, view.Reloads);
+
+        view.EditorResult = true;
+        await presenter.EditUnitsAsync(Milk);
+        Assert.Equal(1, view.Reloads);
+        Assert.Contains("đơn vị quy đổi", Assert.Single(view.Successes));
+    }
+
+    [Fact]
+    public async Task Units_need_the_manage_permission()
+    {
+        var (host, presenter, view) = Create(canManage: false);
+        using var _ = host;
+
+        await presenter.EditUnitsAsync(Milk);
+
+        Assert.Equal([ProductListPresenter.NoPermission], view.Warnings);
+        Assert.Empty(view.UnitsFor);
     }
 }

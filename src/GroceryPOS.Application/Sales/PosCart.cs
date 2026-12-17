@@ -35,9 +35,13 @@ public sealed class PosCartLine
         Quantity = quantity;
     }
 
-    public PosProductDto Product { get; }
+    /// <summary>The product in the unit this line sells (<see cref="PosCart.ChangeUnit"/> switches it).</summary>
+    public PosProductDto Product { get; internal set; }
 
     public decimal Quantity { get; internal set; }
+
+    /// <summary>Quantity in the product's base unit: what the sale takes from stock.</summary>
+    public decimal BaseQuantity => Product.ToBaseQuantity(Quantity);
 
     public DiscountInput? Discount { get; internal set; }
 
@@ -209,7 +213,7 @@ public sealed class PosCart
     // ---- Lines -------------------------------------------------------------------------------
 
     /// <summary>
-    /// Adds a scanned/searched product. Scanning the same product again increases the existing undiscounted
+    /// Adds a scanned/searched product. Scanning the same product in the same unit again increases the existing undiscounted
     /// line (like <see cref="Sale.AddItem"/>); a discounted line is never merged into. Returns the affected line.
     /// </summary>
     public PosCartLine Add(PosProductDto product, decimal quantity = 1)
@@ -217,7 +221,7 @@ public sealed class PosCart
         ArgumentNullException.ThrowIfNull(product);
         var rounded = ValidateQuantity(quantity);
 
-        var line = _lines.FirstOrDefault(l => l.Product.Id == product.Id && l.Discount is not { IsNone: false });
+        var line = FindMergeable(product);
         if (line is null)
         {
             line = new PosCartLine(product, rounded);
@@ -226,6 +230,38 @@ public sealed class PosCart
         else
         {
             line.Quantity = ValidateQuantity(line.Quantity + rounded);
+        }
+
+        OnChanged();
+        return line;
+    }
+
+    /// <summary>
+    /// Sells the line in another unit of the same product (lon → lốc → thùng), keeping the quantity. A % discount
+    /// stays; a discount in đồng was agreed for the old price and is dropped. Merges into an undiscounted line already
+    /// in that unit. Returns the line that now holds the goods.
+    /// </summary>
+    public PosCartLine ChangeUnit(PosCartLine line, string unitName)
+    {
+        EnsureOwned(line);
+        var product = line.Product.InUnit(unitName)
+            ?? throw new DomainException("sale.unit", $"\"{line.Name}\" không bán theo đơn vị \"{unitName}\".");
+        if (product.UnitFactor == line.Product.UnitFactor)
+        {
+            return line;
+        }
+
+        var discount = line.Discount is { Kind: DiscountKind.Percent } ? line.Discount : null;
+        if (discount is null && FindMergeable(product) is { } existing)
+        {
+            existing.Quantity = ValidateQuantity(existing.Quantity + line.Quantity);
+            _lines.Remove(line);
+            line = existing;
+        }
+        else
+        {
+            line.Product = product;
+            line.Discount = discount;
         }
 
         OnChanged();
@@ -519,7 +555,7 @@ public sealed class PosCart
         }
 
         var lines = _lines
-            .Select(l => new CheckoutLine(l.Product.Id, l.Quantity, l.Discount))
+            .Select(l => new CheckoutLine(l.Product.Id, l.Quantity, l.Discount, l.Product.IsBaseUnit ? null : l.Unit))
             .ToList();
 
         // Everything on account: no payment line at all.
@@ -540,7 +576,7 @@ public sealed class PosCart
 
         foreach (var group in _lines.GroupBy(l => l.Product.Id))
         {
-            var exceeds = group.Sum(l => l.Quantity) > group.First().Product.StockQuantity;
+            var exceeds = group.Sum(l => l.BaseQuantity) > group.First().Product.StockQuantity;
             foreach (var line in group)
             {
                 line.ExceedsStock = exceeds;
@@ -549,6 +585,11 @@ public sealed class PosCart
 
         Changed?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>The undiscounted line already selling this product in the same unit.</summary>
+    private PosCartLine? FindMergeable(PosProductDto product) =>
+        _lines.FirstOrDefault(l =>
+            l.Product.Id == product.Id && l.Product.UnitFactor == product.UnitFactor && l.Discount is not { IsNone: false });
 
     private void EnsureOwned(PosCartLine line)
     {

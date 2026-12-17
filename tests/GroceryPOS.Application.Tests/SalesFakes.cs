@@ -43,7 +43,7 @@ internal sealed class InMemoryProductRepository : InMemoryRepository<Product>, I
         Task.FromResult<IReadOnlyList<Product>>(Items.Where(p => ids.Contains(p.Id)).ToList());
 
     public Task<Product?> GetByBarcodeAsync(string barcode, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Items.FirstOrDefault(p => p.Barcode == barcode));
+        Task.FromResult(Items.FirstOrDefault(p => p.Barcode == barcode || p.Units.Any(u => u.Barcode == barcode)));
 
     public Task<Product?> GetByCodeAsync(string code, CancellationToken cancellationToken = default) =>
         Task.FromResult(Items.FirstOrDefault(p => p.Code == code));
@@ -52,7 +52,8 @@ internal sealed class InMemoryProductRepository : InMemoryRepository<Product>, I
         Task.FromResult<IReadOnlyList<Product>>(Items
             .Where(p => p.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
                 || p.Code.Contains(term, StringComparison.OrdinalIgnoreCase)
-                || (p.Barcode?.Contains(term) ?? false))
+                || (p.Barcode?.Contains(term) ?? false)
+                || p.Units.Any(u => u.Barcode?.Contains(term) ?? false))
             .Take(take)
             .ToList());
 

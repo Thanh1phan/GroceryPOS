@@ -41,6 +41,7 @@ internal sealed class SaleLineConfiguration : IEntityTypeConfiguration<SaleLine>
         builder.Property(l => l.Barcode).HasMaxLength(Barcode.MaxLength);
         builder.Property(l => l.Unit).HasMaxLength(20).IsRequired();
         builder.Property(l => l.VatRate).HasPrecision(5, 2);
+        builder.Property(l => l.UnitFactor).HasDefaultValue(1); // invoices from before conversion units existed
         builder.HasDiscount(l => l.Discount, "Discount");
         builder.References<SaleLine, Product>(l => l.ProductId);
         builder.HasIndex(l => l.ProductId);
@@ -85,6 +86,7 @@ internal sealed class SaleReturnLineConfiguration : IEntityTypeConfiguration<Sal
         builder.Property(l => l.ProductName).HasMaxLength(NameLength).IsRequired();
         builder.Property(l => l.Unit).HasMaxLength(20).IsRequired();
         builder.Property(l => l.VatRate).HasPrecision(5, 2);
+        builder.Property(l => l.UnitFactor).HasDefaultValue(1);
         builder.References<SaleReturnLine, SaleLine>(l => l.SaleLineId);
         builder.References<SaleReturnLine, Product>(l => l.ProductId);
     }

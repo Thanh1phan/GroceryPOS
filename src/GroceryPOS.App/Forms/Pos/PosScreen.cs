@@ -23,7 +23,7 @@ namespace GroceryPOS.App.Forms.Pos;
 /// Counter screen (Bán hàng). Left: scan box + cart. Right: member, totals, tender and pay.
 /// Passive MVP view: the logic lives in <see cref="PosPresenter"/>, the cart in the UI-free <see cref="PosCart"/>,
 /// and everything beside the cart comes from the tested <see cref="PosBoard"/>. Keys:
-/// F2 quét mã · F3 tìm sản phẩm · F4 số lượng · F5 khách hàng · F6 giảm giá dòng · F7 giảm giá hóa đơn ·
+/// F2 quét mã · F3 tìm sản phẩm · F4 số lượng · Ctrl+U đổi đơn vị · F5 khách hàng · F6 giảm giá dòng · F7 giảm giá hóa đơn ·
 /// F8 khách đưa · Ctrl+G ghi nợ · Ctrl+Q mã QR chuyển khoản · F9 thanh toán · F10 lưu tạm đơn · F11 đơn đang chờ · F12 kiểm tra giá · Ctrl+P in lại hóa đơn ·
 /// +/− số lượng · Delete xóa dòng · Esc hủy đơn. "Màn hình khách" opens the customer-facing display (second monitor).
 /// When <see cref="SalesOptions.RequireOpenShift"/> is on, the cashier is asked to open a shift on entry and cannot pay without one.
@@ -145,6 +145,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
         var plus = ToolbarButton("+1", null, (_, _) => _presenter.Step(SelectedLine, 1));
         var minus = ToolbarButton("−1", null, (_, _) => _presenter.Step(SelectedLine, -1));
         _quantity = ToolbarButton("Số lượng (F4)", Glyphs.Edit, (_, _) => _presenter.EditQuantity(SelectedLine));
+        var switchUnit = ToolbarButton("Đổi đơn vị (Ctrl+U)", null, (_, _) => _presenter.SwitchUnit(SelectedLine));
         _lineDiscount = ToolbarButton("Giảm giá dòng (F6)", Glyphs.Money, (_, _) => _presenter.EditLineDiscount(SelectedLine));
         _removeLine = ToolbarButton("Xóa dòng (Del)", Glyphs.Delete, (_, _) => _presenter.RemoveLine(SelectedLine));
         _removeLine.Variant = ButtonVariant.Danger;
@@ -155,7 +156,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
         var priceCheck = ToolbarButton("Kiểm giá (F12)", Glyphs.Search, (_, _) => _presenter.PriceCheck());
         _customerDisplay = ToolbarButton("Màn hình khách: tắt", Glyphs.Shop, (_, _) => ToggleCustomerDisplay());
         _customerDisplay.Text = "Màn hình khách";
-        _grid.ToolbarItems.Controls.AddRange([plus, minus, _quantity, _lineDiscount, _removeLine, reprint, _park, _parked, priceCheck, _customerDisplay]);
+        _grid.ToolbarItems.Controls.AddRange([plus, minus, _quantity, switchUnit, _lineDiscount, _removeLine, reprint, _park, _parked, priceCheck, _customerDisplay]);
 
         // ---- Shift bar: current shift, or "Mở ca" when none is open ------------------------------
         _shiftInfo = new ToneLabel { AutoSize = true, Tone = LabelTone.Muted, Margin = new Padding(0, 10, 12, 0) };
@@ -387,6 +388,9 @@ internal sealed class PosScreen : BaseUserControl, IPosView
                 return true;
             case Keys.F4:
                 _presenter.EditQuantity(SelectedLine);
+                return true;
+            case Keys.Control | Keys.U:
+                _presenter.SwitchUnit(SelectedLine);
                 return true;
             case Keys.F5:
                 _phone.Focus();

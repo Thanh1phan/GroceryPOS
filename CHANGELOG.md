@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-17
+- **Đơn vị quy đổi** (Sản phẩm › Đơn vị quy đổi): a product can also be sold by the lốc, thùng… – up to 4 packs, each with how many base units it holds, its own price and barcode. The dialog shows the price per lon, how much cheaper than buying singles and the profit while typing, and asks before saving a pack sold at a loss or dearer than its pieces. Prices and factors need `prices.change`; changes are audited. A barcode can belong to one product unit only.
+- **Selling by the pack**: scanning the barcode on the case sells a case. **Ctrl+U** (Đổi đơn vị) switches the cart line lon → lốc → thùng; a % discount stays, a discount in đồng is dropped with a notice. Kiểm tra giá lists the price of every unit.
+- **Stock stays in the base unit**: a thùng takes 24 lon out of stock, voids and returns put them back, and the oversell warning adds up all units of the product in the cart. Best sellers count base units too. Invoices keep the unit, factor and price sold, so later changes do not alter them; a parked order whose pack changed size is reported instead of sold silently.
+- Migration `AddProductUnits` (SQLite + SQL Server); existing invoices count as base unit. Not yet: receiving goods by the case (next on the roadmap).
+- 50 new tests (Domain 183, Application 599, Infrastructure 66, UI.Controls 465, Presentation 681 – all passing).
+
 ## 2026-12-16
 - **Chuyển khoản by VietQR**: choosing Chuyển khoản at the till turns the customer screen into a large QR code with the exact amount, bank, account holder and transfer content. The code follows the cart while items are still being scanned, and shows only the part paid now when the rest is ghi nợ.
 - **Mã QR chuyển khoản (Ctrl+Q)** shows the same code at the counter for shops without a customer screen. It waits for scans still being looked up, and "Khách đã chuyển – Thanh toán (F9)" goes straight on to the payment. The app does not check the bank account: the cashier confirms the money arrived.

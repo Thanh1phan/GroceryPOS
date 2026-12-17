@@ -1,3 +1,4 @@
+using GroceryPOS.Domain.Catalog;
 using GroceryPOS.Domain.Common;
 
 namespace GroceryPOS.Domain.Sales;
@@ -16,6 +17,7 @@ public sealed class SaleReturnLine : Entity
         ProductCode = line.ProductCode;
         ProductName = line.ProductName;
         Unit = line.Unit;
+        UnitFactor = line.UnitFactor;
         VatRate = line.VatRate;
         UnitCost = line.UnitCost;
         Quantity = Math.Round(quantity, SaleLine.QuantityDecimals, MidpointRounding.AwayFromZero);
@@ -29,12 +31,22 @@ public sealed class SaleReturnLine : Entity
     public string ProductCode { get; private set; } = string.Empty;
     public string ProductName { get; private set; } = string.Empty;
     public string Unit { get; private set; } = string.Empty;
+
+    /// <summary>Base units in one <see cref="Unit"/>, as on the invoice line.</summary>
+    public int UnitFactor { get; private set; } = 1;
+
     public decimal VatRate { get; private set; }
 
     /// <summary>Cost price recorded on the invoice line, used to value restocked or written-off goods.</summary>
     public decimal UnitCost { get; private set; }
 
     public decimal Quantity { get; private set; }
+
+    /// <summary>Quantity in the product's base unit: what goes back into stock.</summary>
+    public decimal BaseQuantity => ProductUnit.ToBaseQuantity(Quantity, UnitFactor);
+
+    /// <summary>Cost of one base unit, for the stock ledger.</summary>
+    public decimal BaseUnitCost => UnitCost / UnitFactor;
 
     /// <summary>Amount refunded for this line, VAT included.</summary>
     public decimal RefundAmount { get; private set; }

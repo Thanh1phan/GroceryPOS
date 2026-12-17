@@ -163,25 +163,26 @@ public sealed class PriceCheckPresenter : Presenter<IPriceCheckView>
             return false;
         }
 
-        if (fresh.IsFailure || fresh.Value.Id != shown.Id)
+        var current = fresh.IsSuccess && fresh.Value.Id == shown.Id ? shown.SameUnitOf(fresh.Value) : null;
+        if (current is null)
         {
             _product = null;
-            _problem = $"\"{shown.Name}\" không còn bán được: {(fresh.IsFailure ? fresh.Error.Message : "mã đã chuyển sang sản phẩm khác.")}";
+            _problem = $"\"{shown.Name}\" không còn bán được: {(fresh.IsFailure ? fresh.Error.Message : fresh.Value.Id != shown.Id ? "mã đã chuyển sang sản phẩm khác." : $"đơn vị \"{shown.Unit}\" vừa được thay đổi.")}";
             _note = null;
             Render();
             return false;
         }
 
-        _product = fresh.Value;
-        if (fresh.Value.SellPrice != shown.SellPrice)
+        _product = current;
+        if (current.SellPrice != shown.SellPrice)
         {
-            _note = ($"Giá vừa đổi từ {Vnd.Format(shown.SellPrice)} thành {Vnd.Format(fresh.Value.SellPrice)}. "
+            _note = ($"Giá vừa đổi từ {Vnd.Format(shown.SellPrice)} thành {Vnd.Format(current.SellPrice)}. "
                      + "Báo lại giá cho khách rồi nhấn Thêm vào giỏ lần nữa.", Tone.Warning);
             Render();
             return false;
         }
 
-        Selected = new PriceCheckPick(fresh.Value, _quantity);
+        Selected = new PriceCheckPick(current, _quantity);
         return true;
     }
 
@@ -206,6 +207,15 @@ public sealed class PriceCheckPresenter : Presenter<IPriceCheckView>
 
         var codes = product.Barcode is { Length: > 0 } barcode ? $"Mã {product.Code} · Mã vạch {barcode}" : $"Mã {product.Code}";
         var details = $"/ {product.Unit} · VAT {product.VatRate:0.#}% (đã gồm trong giá)";
+        if (product.Units is { Count: > 1 } units)
+        {
+            details += "\n" + string.Join(" · ", units
+                .Where(u => u.Factor != product.UnitFactor)
+                .Select(u => u.Factor == 1
+                    ? $"1 {u.Name}: {Vnd.Format(u.SellPrice)}"
+                    : $"1 {u.Name} ({CustomerDisplayState.FormatQuantity(u.Factor)} {product.BaseUnitName}): {Vnd.Format(u.SellPrice)}"));
+        }
+
         var lineTotal = _quantity != 1
             ? $"{CustomerDisplayState.FormatQuantity(_quantity)} {product.Unit} × {Vnd.Format(product.SellPrice)} = {Vnd.Format(Math.Round(_quantity * product.SellPrice, 0, MidpointRounding.AwayFromZero))}"
             : null;
@@ -213,11 +223,11 @@ public sealed class PriceCheckPresenter : Presenter<IPriceCheckView>
         var stock = CustomerDisplayState.FormatQuantity(product.StockQuantity);
         var (stockText, stockTone) = product.StockQuantity <= 0
             ? ($"Hết hàng (tồn {stock})", Tone.Danger)
-            : _quantity > product.StockQuantity
-                ? ($"Không đủ · chỉ còn {stock} {product.Unit}", Tone.Warning)
+            : product.ToBaseQuantity(_quantity) > product.StockQuantity
+                ? ($"Không đủ · chỉ còn {stock} {product.BaseUnitName}", Tone.Warning)
                 : product.IsLowStock
-                    ? ($"Sắp hết · còn {stock} {product.Unit}", Tone.Warning)
-                    : ($"Còn {stock} {product.Unit}", Tone.Success);
+                    ? ($"Sắp hết · còn {stock} {product.BaseUnitName}", Tone.Warning)
+                    : ($"Còn {stock} {product.BaseUnitName}", Tone.Success);
 
         return new PriceCheckCard(
             product.Name, Tone.Normal, codes, Vnd.Format(product.SellPrice), details, lineTotal, stockText, stockTone,

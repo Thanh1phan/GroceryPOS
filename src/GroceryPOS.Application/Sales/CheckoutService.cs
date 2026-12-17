@@ -286,7 +286,16 @@ public sealed class CheckoutService : ICheckoutService
 
         foreach (var input in request.Lines)
         {
-            var line = sale.AddItem(products[input.ProductId], input.Quantity);
+            var product = products[input.ProductId];
+            ProductUnit? unit = null;
+            if (input.Unit is { } unitName && !ProductUnit.SameName(unitName, product.Unit))
+            {
+                unit = product.FindUnit(unitName)
+                    ?? throw new DomainException(
+                        "sale.unit", $"\"{product.Name}\" không còn bán theo \"{unitName}\". Xóa dòng này rồi quét lại sản phẩm.");
+            }
+
+            var line = sale.AddItem(product, input.Quantity, unit);
             if (input.Discount is { IsNone: false } discount)
             {
                 // A discounted line is never merged into: AddItem only merges into undiscounted lines.
@@ -345,8 +354,9 @@ public sealed class CheckoutService : ICheckoutService
         }
     }
 
+    /// <summary>Stock to move per product, in base units (a "thùng" line counts as its 24 lon).</summary>
     private static Dictionary<int, decimal> QuantitiesByProduct(Sale sale) =>
-        sale.Lines.GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+        sale.Lines.GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(l => l.BaseQuantity));
 
     private static string DescribeSale(Sale sale) =>
         string.Create(

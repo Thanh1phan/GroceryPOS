@@ -33,6 +33,7 @@ internal sealed class ProductListScreen : BaseListView<ProductListItem>, IProduc
         Grid.AddTextColumn(nameof(ProductListItem.Name), "Tên sản phẩm", width: 0);
         Grid.AddTextColumn(nameof(ProductListItem.CategoryName), "Danh mục", width: 140);
         Grid.AddTextColumn(nameof(ProductListItem.Unit), "ĐVT", width: 70, searchable: false);
+        Grid.AddTextColumn(nameof(ProductListItem.UnitsText), "Quy đổi", width: 130, searchable: false);
         Grid.AddMoneyColumn(nameof(ProductListItem.CostPrice), "Giá vốn");
         Grid.AddMoneyColumn(nameof(ProductListItem.SellPrice), "Giá bán");
         Grid.AddNumberColumn(nameof(ProductListItem.StockQuantity), "Tồn kho", decimals: 3);
@@ -48,6 +49,7 @@ internal sealed class ProductListScreen : BaseListView<ProductListItem>, IProduc
                 TextFor = ProductListPresenter.ToggleText,
             },
             _presenter.ToggleActiveAsync);
+        AddCommand(new ListCommand<ProductListItem>("Đơn vị quy đổi") { Allowed = canManage }, _presenter.EditUnitsAsync);
         AddCommand(new ListCommand<ProductListItem>("Lịch sử giá"), _presenter.ShowPriceHistory, ButtonVariant.Ghost, Glyphs.History);
         AddCommand(new ListCommand<ProductListItem>(ProductListPresenter.ImportTitle) { Allowed = canManage }, _presenter.ImportAsync);
         AddCommand(new ListCommand<ProductListItem>(ProductListPresenter.ExportTitle) { Allowed = canManage }, _presenter.ExportAsync);
@@ -70,6 +72,12 @@ internal sealed class ProductListScreen : BaseListView<ProductListItem>, IProduc
     {
         using var dialog = new PriceHistoryForm(_services.GetRequiredService<PriceHistoryPresenter>().For(product));
         dialog.ShowDialog(this);
+    }
+
+    bool IProductListView.OpenUnits(ProductUnitsDto product)
+    {
+        using var dialog = new ProductUnitsForm(_services.GetRequiredService<ProductUnitsPresenter>().For(product));
+        return dialog.ShowDialog(this) == DialogResult.OK;
     }
 
     string? IProductListView.PickImportFile()

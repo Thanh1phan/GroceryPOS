@@ -935,4 +935,40 @@ public sealed class PosPresenterTests
         presenter.EnterTender();
         Assert.Equal(PaymentMethod.Cash, presenter.Cart.PaymentMethod);
     }
+
+    // ---- Conversion units ------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Switching_the_unit_cycles_reprices_and_is_sent_to_checkout()
+    {
+        var (host, presenter, view) = await CreateStartedAsync();
+        using var _ = host;
+        var beer = new PosProductDto(9, "BIA01", "CAN", "Bia Tiger", "lon", 15_000, 10, 100, false, 1,
+            new PosUnitList([new("lon", 1, "CAN", 15_000), new("thùng", 24, "CASE", 340_000)]));
+        host.PosLookup.ByCode["BIA01"] = beer;
+        await presenter.ScanAsync("BIA01");
+
+        presenter.SwitchUnit(null);
+
+        Assert.Equal(("thùng", 340_000m), (presenter.Cart.Lines[0].Unit, presenter.Cart.Total));
+        Assert.Contains("= 24 lon", view.Status.Text);
+        Assert.Same(presenter.Cart.Lines[0], view.Selected);
+        Assert.Equal("thùng", presenter.Cart.BuildRequest().Value.Lines[0].Unit);
+
+        presenter.SwitchUnit(null);
+        Assert.Null(presenter.Cart.BuildRequest().Value.Lines[0].Unit);
+    }
+
+    [Fact]
+    public async Task Switching_the_unit_explains_when_there_is_only_one()
+    {
+        var (host, presenter, view) = await CreateStartedAsync();
+        using var _ = host;
+        await presenter.ScanAsync("SUA01");
+
+        presenter.SwitchUnit(null);
+
+        Assert.Contains("chỉ bán theo hộp", view.Status.Text);
+        Assert.Equal("hộp", presenter.Cart.Lines[0].Unit);
+    }
 }

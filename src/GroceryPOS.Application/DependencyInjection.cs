@@ -62,6 +62,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditLogService, AuditLogService>();
         services.AddScoped<ICategoryService, CategoryService>();
         services.AddScoped<IProductService, ProductService>();
+        services.AddScoped<IProductUnitService, ProductUnitService>();
         services.AddScoped<IPriceHistoryService, PriceHistoryService>();
         services.AddScoped<IProductImportExportAppService, ProductImportExportService>();
         services.AddScoped<ISupplierService, SupplierService>();

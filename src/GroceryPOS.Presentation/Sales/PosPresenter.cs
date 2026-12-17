@@ -399,6 +399,34 @@ public sealed class PosPresenter : Presenter<IPosView>
         FocusScanIfAlive();
     }
 
+    /// <summary>Ctrl+U: sells the line in the product's next unit (lon → lốc → thùng → lon), same quantity.</summary>
+    public void SwitchUnit(PosCartLine? selected)
+    {
+        if (_busy || Target(selected) is not { } line)
+        {
+            return;
+        }
+
+        if (!line.Product.HasUnits)
+        {
+            View.ShowStatus($"{line.Name} chỉ bán theo {line.Unit}. Thêm đơn vị quy đổi ở màn hình Sản phẩm.", Tone.Muted);
+            return;
+        }
+
+        var hadAmountOff = line.Discount is { IsNone: false, Kind: DiscountKind.Amount };
+        var target = line;
+        if (!TryCart(() => target = Cart.ChangeUnit(line, line.Product.NextUnit().Unit)))
+        {
+            return;
+        }
+
+        _lastTouched = target;
+        View.SelectLine(target);
+        PushDisplay();
+        var (text, tone) = PosTexts.UnitChanged(target, hadAmountOff);
+        View.ShowStatus(text, tone);
+    }
+
     /// <summary>F6: discount on one line (needs <c>sales.discount</c>).</summary>
     public void EditLineDiscount(PosCartLine? selected)
     {

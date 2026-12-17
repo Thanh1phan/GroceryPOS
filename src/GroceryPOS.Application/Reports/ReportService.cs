@@ -278,12 +278,17 @@ public sealed class ReportService : IReportService
     private async Task<List<ProductSalesRowDto>> ProductRowsAsync(Activity activity, CancellationToken cancellationToken)
     {
         var stats = new Dictionary<int, ProductStat>();
-        ProductStat StatFor(int productId, string code, string name, string unit)
+        ProductStat StatFor(int productId, string code, string name, string unit, int unitFactor)
         {
             if (!stats.TryGetValue(productId, out var stat))
             {
-                stat = new ProductStat(code, name, unit);
+                stat = new ProductStat(code, name);
                 stats[productId] = stat;
+            }
+
+            if (unitFactor == 1)
+            {
+                stat.BaseUnit ??= unit;
             }
 
             return stat;
@@ -293,8 +298,8 @@ public sealed class ReportService : IReportService
         {
             foreach (var line in sale.Lines)
             {
-                var stat = StatFor(line.ProductId, line.ProductCode, line.ProductName, line.Unit);
-                stat.Quantity += line.Quantity;
+                var stat = StatFor(line.ProductId, line.ProductCode, line.ProductName, line.Unit, line.UnitFactor);
+                stat.Quantity += line.BaseQuantity;
                 stat.Revenue += line.FinalAmount;
                 stat.Vat += line.VatAmount;
                 stat.Cost += line.CostAmount;
@@ -304,8 +309,8 @@ public sealed class ReportService : IReportService
 
         foreach (var line in activity.Returns.SelectMany(r => r.Lines))
         {
-            var stat = StatFor(line.ProductId, line.ProductCode, line.ProductName, line.Unit);
-            stat.Quantity -= line.Quantity;
+            var stat = StatFor(line.ProductId, line.ProductCode, line.ProductName, line.Unit, line.UnitFactor);
+            stat.Quantity -= line.BaseQuantity;
             stat.Revenue -= line.RefundAmount;
             stat.Vat -= line.VatAmount;
             if (line.Restock)
@@ -333,7 +338,7 @@ public sealed class ReportService : IReportService
                     kv.Key,
                     s.Code,
                     s.Name,
-                    s.Unit,
+                    s.BaseUnit ?? product?.Unit ?? string.Empty, // sold only by the case: quantities are still in base units
                     categoryId,
                     CategoryName(categoryNames, categoryId),
                     s.Quantity,
@@ -386,11 +391,13 @@ public sealed class ReportService : IReportService
         return period.Days > MaxPeriodDays ? ReportErrors.PeriodTooLong(MaxPeriodDays) : null;
     }
 
-    private sealed class ProductStat(string code, string name, string unit)
+    private sealed class ProductStat(string code, string name)
     {
         public string Code { get; } = code;
         public string Name { get; } = name;
-        public string Unit { get; } = unit;
+
+        /// <summary>Unit of <see cref="Quantity"/>, from the first line sold in the base unit.</summary>
+        public string? BaseUnit { get; set; }
         public decimal Quantity { get; set; }
         public decimal Revenue { get; set; }
         public decimal Vat { get; set; }

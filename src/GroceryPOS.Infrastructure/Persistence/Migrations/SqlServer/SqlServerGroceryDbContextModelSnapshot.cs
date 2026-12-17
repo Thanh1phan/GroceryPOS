@@ -240,6 +240,44 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                     b.ToTable("Products", (string)null);
                 });
 
+            modelBuilder.Entity("GroceryPOS.Domain.Catalog.ProductUnit", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Barcode")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("Factor")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("SellPrice")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Barcode")
+                        .IsUnique()
+                        .HasFilter("[Barcode] IS NOT NULL");
+
+                    b.HasIndex("ProductId");
+
+                    b.ToTable("ProductUnits", (string)null);
+                });
+
             modelBuilder.Entity("GroceryPOS.Domain.Identity.Role", b =>
                 {
                     b.Property<int>("Id")
@@ -1212,6 +1250,11 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)");
 
+                    b.Property<int>("UnitFactor")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
                     b.Property<decimal>("UnitPrice")
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)");
@@ -1367,6 +1410,11 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<decimal>("UnitCost")
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)");
+
+                    b.Property<int>("UnitFactor")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.Property<decimal>("VatRate")
                         .HasPrecision(5, 2)
@@ -1566,6 +1614,15 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                         .IsRequired();
 
                     b.Navigation("Category");
+                });
+
+            modelBuilder.Entity("GroceryPOS.Domain.Catalog.ProductUnit", b =>
+                {
+                    b.HasOne("GroceryPOS.Domain.Catalog.Product", null)
+                        .WithMany("Units")
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("GroceryPOS.Domain.Identity.RolePermission", b =>
@@ -1916,6 +1973,11 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                         });
 
                     b.Navigation("Totals");
+                });
+
+            modelBuilder.Entity("GroceryPOS.Domain.Catalog.Product", b =>
+                {
+                    b.Navigation("Units");
                 });
 
             modelBuilder.Entity("GroceryPOS.Domain.Identity.Role", b =>
