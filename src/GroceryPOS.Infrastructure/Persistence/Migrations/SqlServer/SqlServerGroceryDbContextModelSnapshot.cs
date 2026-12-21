@@ -817,6 +817,10 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)");
 
+                    b.Property<string>("BaseUnit")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<decimal>("DiscountAmount")
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)");
@@ -853,6 +857,11 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<decimal>("UnitCost")
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)");
+
+                    b.Property<int>("UnitFactor")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.HasKey("Id");
 

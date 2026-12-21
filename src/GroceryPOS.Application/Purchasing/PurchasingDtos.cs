@@ -3,15 +3,19 @@ using GroceryPOS.Domain.Purchasing;
 namespace GroceryPOS.Application.Purchasing;
 
 /// <summary>
-/// One product to receive. <see cref="UnitCost"/> is the supplier price per selling unit before discounts;
-/// <see cref="NewSellPrice"/> optionally updates the shelf price when the receipt is completed (needs <c>prices.change</c>).
+/// One product to receive. <see cref="Quantity"/> and <see cref="UnitCost"/> (supplier price before discounts) are in
+/// <see cref="Unit"/>: null for the base unit, or a conversion unit such as "thùng". <see cref="UnitFactor"/> is how many
+/// base units the editor believed that unit holds – a save is refused when the product's pack was resized meanwhile.
+/// <see cref="NewSellPrice"/> optionally updates the base unit's shelf price when the receipt is completed (needs <c>prices.change</c>).
 /// </summary>
 public sealed record GoodsReceiptLineInput(
     int ProductId,
     decimal Quantity,
     decimal UnitCost,
     decimal DiscountAmount = 0,
-    decimal? NewSellPrice = null);
+    decimal? NewSellPrice = null,
+    string? Unit = null,
+    int? UnitFactor = null);
 
 /// <summary>Creates (<see cref="Id"/> null) or replaces the content of a draft goods receipt.</summary>
 public sealed record SaveGoodsReceiptRequest(
@@ -34,7 +38,24 @@ public sealed record GoodsReceiptLineDto(
     decimal AllocatedDiscount,
     decimal FinalAmount,
     decimal EffectiveUnitCost,
-    decimal? NewSellPrice);
+    decimal? NewSellPrice,
+    int UnitFactor = 1,
+    string? BaseUnit = null)
+{
+    /// <summary>True when the line was received in a conversion unit (thùng, lốc…).</summary>
+    public bool IsPack => UnitFactor > 1;
+
+    /// <summary>Quantity in the base unit (what entered or will enter the stock).</summary>
+    public decimal BaseQuantity => Domain.Catalog.ProductUnit.ToBaseQuantity(Quantity, UnitFactor);
+
+    /// <summary>Landed cost of one base unit.</summary>
+    public decimal EffectiveBaseUnitCost => UnitFactor == 1 || BaseQuantity == 0
+        ? EffectiveUnitCost
+        : Math.Round(FinalAmount / BaseQuantity, 0, MidpointRounding.AwayFromZero);
+
+    /// <summary>"thùng (24 lon)" for a pack, the unit itself otherwise.</summary>
+    public string UnitDisplay => IsPack ? $"{Unit} ({UnitFactor} {BaseUnit ?? "đv"})" : Unit;
+}
 
 public sealed record GoodsReceiptDto(
     int Id,

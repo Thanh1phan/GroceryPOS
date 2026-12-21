@@ -38,7 +38,7 @@ internal sealed class GoodsReceiptDetailForm : SlipDetailForm
         var grid = new ModernDataGrid { ShowPager = false, PageSize = 1000, EmptyText = "Phiếu không có dòng hàng nào." };
         grid.AddTextColumn(nameof(GoodsReceiptDetailRow.ProductCode), "Mã SP", width: 100);
         grid.AddTextColumn(nameof(GoodsReceiptDetailRow.ProductName), "Tên sản phẩm");
-        grid.AddTextColumn(nameof(GoodsReceiptDetailRow.Unit), "ĐVT", width: 60, searchable: false);
+        grid.AddTextColumn(nameof(GoodsReceiptDetailRow.Unit), "ĐVT", width: 105, searchable: false);
         grid.AddNumberColumn(nameof(GoodsReceiptDetailRow.Quantity), "SL", width: 80, decimals: 3);
         grid.AddMoneyColumn(nameof(GoodsReceiptDetailRow.UnitCost), "Giá nhập", width: 110);
         grid.AddMoneyColumn(nameof(GoodsReceiptDetailRow.DiscountAmount), "CK dòng", width: 100);

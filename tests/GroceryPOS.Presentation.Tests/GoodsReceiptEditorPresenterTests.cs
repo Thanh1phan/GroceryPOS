@@ -489,4 +489,79 @@ public sealed class GoodsReceiptEditorPresenterTests
         Assert.Equal((PurchasingErrors.ReceiptNotFound.Message, Tone.Danger), view2.LastMessage);
         Assert.False(view2.Closed);
     }
+
+    private static readonly StockItem CaseBeer = new(
+        5, "BIA24", "CAN24", "Bia Tiger", 1, "Đồ uống", "lon", 24, 0, 10_000, 15_000, true,
+        new StockPackList([new("thùng", 24, "CASE24")]));
+
+    [Fact]
+    public void Ctrl_U_receives_the_line_by_the_case_and_back()
+    {
+        var draft = new GoodsReceiptDraft([CaseBeer, Water], canChangePrices: true);
+        var (host, presenter, view) = Open(draft);
+        using var _host = host;
+        presenter.SetSupplier(7);
+        presenter.Scan("CAN24");
+        Assert.Contains("Có thể nhập theo thùng (24) – Ctrl+U", GoodsReceiptEditorPresenter.LineInfo(view.SelectedLine));
+        Assert.Equal("Giá nhập / lon (chưa CK)", GoodsReceiptEditorPresenter.CostCaption(view.SelectedLine));
+
+        presenter.ChangeUnit();
+
+        var line = view.SelectedLine!;
+        Assert.Equal("thùng", line.Unit);
+        Assert.Equal(240_000m, line.UnitCost);
+        Assert.Equal(Tone.Muted, view.LastMessage.Tone);
+        Assert.Contains("nhập theo thùng (24 lon) · SL 1 thùng", view.LastMessage.Text.Replace('\u00A0', ' '));
+        Assert.Equal("line", view.Focus[^1]);
+        Assert.Equal("Giá nhập / thùng (chưa CK)", GoodsReceiptEditorPresenter.CostCaption(line));
+        Assert.EndsWith("– giá 1 lon", presenter.NewPriceCaptionFor(line));
+        Assert.Contains("Nhập theo thùng (24 lon)", GoodsReceiptEditorPresenter.LineInfo(line));
+        var preview = GoodsReceiptEditorPresenter.LinePreview(line).Text.Replace('\u00A0', ' ');
+        Assert.Contains("240.000 ₫ / thùng = 10.000 ₫ / lon", preview);
+        Assert.Contains("tồn sau 48 lon (+24)", preview);
+
+        presenter.ChangeUnit();
+        Assert.False(view.SelectedLine!.IsPack);
+    }
+
+    [Fact]
+    public void Ctrl_U_on_a_product_without_packs_says_where_to_add_them()
+    {
+        var (host, presenter, view) = Open();
+        using var _host = host;
+        presenter.ChangeUnit();
+        Assert.StartsWith("Chọn một dòng", view.LastMessage.Text);
+
+        presenter.Scan("BIA01");
+        presenter.ChangeUnit();
+
+        Assert.Contains("chưa có đơn vị quy đổi", view.LastMessage.Text);
+        Assert.False(GoodsReceiptEditorPresenter.CanChangeUnit(view.SelectedLine));
+    }
+
+    [Fact]
+    public void Scanning_a_can_onto_a_case_line_beeps_and_selects_the_line()
+    {
+        var draft = new GoodsReceiptDraft([CaseBeer], canChangePrices: true);
+        var (host, presenter, view) = Open(draft);
+        using var _host = host;
+        presenter.Scan("CASE24");
+        var beeps = view.Beeps;
+
+        presenter.Scan("CAN24");
+
+        Assert.Equal(beeps + 1, view.Beeps);
+        Assert.Equal(Tone.Warning, view.LastMessage.Tone);
+        Assert.Equal(1m, view.SelectedLine!.Quantity);
+    }
+
+    [Fact]
+    public void Review_message_names_lines_whose_pack_changed()
+    {
+        var draft = new GoodsReceiptDraft([CaseBeer], canChangePrices: true);
+        draft.Add(5, 1, "thùng");
+        var refresh = draft.RefreshCatalog([CaseBeer with { Packs = new StockPackList([new("thùng", 20, "CASE24")]) }]);
+
+        Assert.StartsWith("Quy cách đóng gói của Bia Tiger vừa thay đổi", GoodsReceiptEditorPresenter.ReviewMessage(refresh));
+    }
 }

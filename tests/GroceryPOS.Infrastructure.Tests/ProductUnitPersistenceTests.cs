@@ -46,4 +46,37 @@ public sealed class ProductUnitPersistenceTests : IDisposable
             Assert.Equal(0, await context.Set<ProductUnit>().CountAsync());
         }
     }
+
+    [Fact]
+    public async Task A_goods_receipt_line_by_the_case_keeps_its_unit_and_factor()
+    {
+        await using (var context = _db.CreateContext())
+        {
+            var category = new Category("Bia");
+            context.Add(category);
+            var supplier = new Domain.Partners.Supplier("NCC01", "NPP bia");
+            context.Add(supplier);
+            await context.SaveChangesAsync();
+            var beer = new Product("BIA01", "Bia Tiger", category.Id, "lon", 10_000, 15_000);
+            beer.SetUnits([new("thùng", 24, 340_000, "CASE")]);
+            context.Add(beer);
+            await context.SaveChangesAsync();
+            var user = new Domain.Identity.User(
+                "thukho", "Lê Văn C", "hash", new Domain.Identity.Role(Domain.Identity.SystemRoles.Storekeeper, isSystem: true));
+            context.Add(user);
+            await context.SaveChangesAsync();
+            var receipt = new Domain.Purchasing.GoodsReceipt("PN1", supplier.Id, user.Id, DateTimeOffset.UtcNow);
+            receipt.AddLine(beer, 2, 252_000, unit: "thùng");
+            context.Add(receipt);
+            await context.SaveChangesAsync();
+        }
+
+        await using (var context = _db.CreateContext())
+        {
+            var line = await context.Set<Domain.Purchasing.GoodsReceiptLine>().SingleAsync();
+            Assert.Equal(("thùng", 24, "lon"), (line.Unit, line.UnitFactor, line.BaseUnit));
+            Assert.Equal(48m, line.BaseQuantity);
+            Assert.Equal(10_500m, line.EffectiveBaseUnitCost);
+        }
+    }
 }

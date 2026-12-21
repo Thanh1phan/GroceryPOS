@@ -51,7 +51,7 @@ internal sealed class GoodsReceiptCompletionForm : Form
         var grid = new ModernDataGrid { Dock = DockStyle.Fill, ShowPager = false, PageSize = 500, SearchPlaceholder = "Tìm sản phẩm…" };
         grid.AddTextColumn(nameof(GoodsReceiptPostedLine.ProductCode), "Mã SP", width: 100);
         grid.AddTextColumn(nameof(GoodsReceiptPostedLine.ProductName), "Tên sản phẩm");
-        grid.AddNumberColumn(nameof(GoodsReceiptPostedLine.Quantity), "SL nhập", width: 90, decimals: 3);
+        grid.AddNumberColumn(nameof(GoodsReceiptPostedLine.Quantity), "SL vào kho", width: 90, decimals: 3);
         grid.AddNumberColumn(nameof(GoodsReceiptPostedLine.StockAfter), "Tồn sau", width: 90, decimals: 3);
         grid.AddMoneyColumn(nameof(GoodsReceiptPostedLine.OldCostPrice), "Giá vốn cũ", width: 120);
         grid.AddMoneyColumn(nameof(GoodsReceiptPostedLine.NewCostPrice), "Giá vốn mới", width: 120);

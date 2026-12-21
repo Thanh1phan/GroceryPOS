@@ -2,6 +2,7 @@ using GroceryPOS.Application.Common;
 using GroceryPOS.Application.Formatting;
 using GroceryPOS.Application.Inventory;
 using GroceryPOS.Application.Sales;
+using GroceryPOS.Domain.Catalog;
 using GroceryPOS.Domain.Purchasing;
 using GroceryPOS.Domain.Sales;
 
@@ -24,6 +25,9 @@ public enum GoodsReceiptScanOutcome
 
     /// <summary>The product exists but is no longer sold (the domain refuses to receive it).</summary>
     Inactive = 4,
+
+    /// <summary>The product is already on the receipt in another unit (e.g. scanned a can, the line is by the thùng).</summary>
+    UnitMismatch = 5,
 }
 
 public sealed record GoodsReceiptScanResult(GoodsReceiptScanOutcome Outcome, GoodsReceiptDraftLine? Line, string Message);
@@ -32,14 +36,18 @@ public sealed record GoodsReceiptScanResult(GoodsReceiptScanOutcome Outcome, Goo
 /// One product on the goods receipt editor, with the same amount pipeline as <see cref="GoodsReceiptLine"/>
 /// (cost × quantity − line discount − share of the receipt discount) and a preview of what completing it will do to
 /// the product: new moving-average cost (as <c>Product.ApplyPurchaseCost</c>), shelf price after and margin.
+/// Quantity and cost are in <see cref="Unit"/> – the base unit or a pack such as "thùng" (<see cref="UnitFactor"/>
+/// base units); the preview, stock and margin are always worked out per base unit.
 /// </summary>
 public sealed class GoodsReceiptDraftLine
 {
-    internal GoodsReceiptDraftLine(StockItem product, decimal quantity, decimal unitCost)
+    internal GoodsReceiptDraftLine(StockItem product, decimal quantity, decimal unitCost, StockPack? pack = null)
     {
         Product = product;
         Quantity = quantity;
         UnitCost = unitCost;
+        PackName = pack?.Name;
+        UnitFactor = pack?.Factor ?? 1;
     }
 
     /// <summary>The product as last read (replaced by <see cref="GoodsReceiptDraft.RefreshCatalog"/>).</summary>
@@ -51,7 +59,28 @@ public sealed class GoodsReceiptDraftLine
 
     public string ProductName => Product.ProductName;
 
-    public string Unit => Product.Unit;
+    /// <summary>Unit received: the pack name, or the product's base unit.</summary>
+    public string Unit => PackName ?? Product.Unit;
+
+    /// <summary>The product's base unit (stock unit).</summary>
+    public string BaseUnit => Product.Unit;
+
+    /// <summary>Pack the line is received in ("thùng"); null for the base unit.</summary>
+    public string? PackName { get; internal set; }
+
+    /// <summary>Base units in one <see cref="Unit"/> as the line was entered (1 for the base unit).</summary>
+    public int UnitFactor { get; internal set; } = 1;
+
+    public bool IsPack => PackName is not null;
+
+    /// <summary>"thùng (24 lon)" for a pack, the base unit otherwise.</summary>
+    public string UnitDisplay => IsPack ? $"{PackName} ({UnitFactor} {BaseUnit})" : BaseUnit;
+
+    /// <summary>
+    /// The pack was resized or removed in the catalog since the line was entered, so its quantity may no longer
+    /// mean what the supplier delivered – the receipt is blocked until the user picks the unit again.
+    /// </summary>
+    public bool IsUnitStale => IsPack && Product.FindPack(PackName)?.Factor != UnitFactor;
 
     /// <summary>Stock when the editor was opened (tồn hiện tại).</summary>
     public decimal StockBefore => Product.StockQuantity;
@@ -61,14 +90,21 @@ public sealed class GoodsReceiptDraftLine
 
     public decimal CurrentSellPrice => Product.SellPrice;
 
+    /// <summary>Current cost of one <see cref="Unit"/> (giá vốn × quy đổi) – the default price of a new line.</summary>
+    public decimal CurrentUnitCost => Money.Round(CurrentCost * UnitFactor);
+
+    /// <summary>Quantity in <see cref="Unit"/>.</summary>
     public decimal Quantity { get; internal set; }
 
-    /// <summary>Supplier price per unit before discounts.</summary>
+    /// <summary>Quantity in the base unit: what enters the stock.</summary>
+    public decimal BaseQuantity => ProductUnit.ToBaseQuantity(Quantity, UnitFactor);
+
+    /// <summary>Supplier price of one <see cref="Unit"/> before discounts.</summary>
     public decimal UnitCost { get; internal set; }
 
     public decimal DiscountAmount { get; internal set; }
 
-    /// <summary>Optional new shelf price applied on completion.</summary>
+    /// <summary>Optional new shelf price of the base unit applied on completion.</summary>
     public decimal? NewSellPrice { get; internal set; }
 
     public decimal AllocatedDiscount { get; internal set; }
@@ -79,15 +115,19 @@ public sealed class GoodsReceiptDraftLine
 
     public decimal FinalAmount => NetAmount - AllocatedDiscount;
 
-    /// <summary>Landed unit cost after all discounts (giá nhập thực tế).</summary>
+    /// <summary>Landed cost of one <see cref="Unit"/> after all discounts (giá nhập thực tế).</summary>
     public decimal EffectiveUnitCost => Quantity > 0 ? Money.Round(FinalAmount / Quantity) : 0;
 
-    public decimal StockAfter => StockBefore + Quantity;
+    /// <summary>Landed cost of one base unit – as <c>GoodsReceiptLine.EffectiveBaseUnitCost</c>.</summary>
+    public decimal EffectiveBaseUnitCost => UnitFactor == 1 ? EffectiveUnitCost
+        : BaseQuantity > 0 ? Money.Round(FinalAmount / BaseQuantity) : 0;
+
+    public decimal StockAfter => StockBefore + BaseQuantity;
 
     /// <summary>Weighted-average cost after receiving this line – same formula as <c>Product.ApplyPurchaseCost</c>.</summary>
     public decimal NewAverageCost => StockBefore <= 0
-        ? EffectiveUnitCost
-        : Math.Round(((StockBefore * CurrentCost) + (Quantity * EffectiveUnitCost)) / (StockBefore + Quantity), 0, MidpointRounding.AwayFromZero);
+        ? EffectiveBaseUnitCost
+        : Math.Round(((StockBefore * CurrentCost) + (BaseQuantity * EffectiveBaseUnitCost)) / (StockBefore + BaseQuantity), 0, MidpointRounding.AwayFromZero);
 
     public decimal SellPriceAfter => NewSellPrice ?? CurrentSellPrice;
 
@@ -101,12 +141,13 @@ public sealed class GoodsReceiptDraftLine
 
     /// <summary>Landed cost vs. the current cost in percent (null when there is no current cost).</summary>
     public decimal? CostChangePercent => CurrentCost > 0
-        ? Math.Round((EffectiveUnitCost - CurrentCost) * 100 / CurrentCost, 1, MidpointRounding.AwayFromZero)
+        ? Math.Round((EffectiveBaseUnitCost - CurrentCost) * 100 / CurrentCost, 1, MidpointRounding.AwayFromZero)
         : null;
 
     /// <summary>Short status for the grid.</summary>
     public string StatusName =>
         !Product.IsActive ? "Ngừng KD"
+        : IsUnitStale ? "Đổi quy cách"
         : IsBelowCost ? "Bán ≤ giá vốn"
         : UnitCost == 0 ? "Giá nhập 0 ₫"
         : CostChangePercent is >= GoodsReceiptDraft.CostJumpPercent ? "Giá nhập tăng"
@@ -118,13 +159,15 @@ public sealed class GoodsReceiptDraftLine
 /// <param name="PriceChanged">Cost or shelf price changed (the preview the user reviewed is no longer right).</param>
 /// <param name="StockChanged">Only the stock changed (sales or other receipts) – the new average cost moved a little.</param>
 /// <param name="Discontinued">Products stopped (or deleted) since the receipt was opened; the draft is now blocked.</param>
+/// <param name="UnitChanged">Lines whose pack (thùng, lốc…) was resized or removed meanwhile; the draft is now blocked.</param>
 public sealed record GoodsReceiptCatalogRefresh(
     IReadOnlyList<GoodsReceiptDraftLine> PriceChanged,
     IReadOnlyList<GoodsReceiptDraftLine> StockChanged,
-    IReadOnlyList<GoodsReceiptDraftLine> Discontinued)
+    IReadOnlyList<GoodsReceiptDraftLine> Discontinued,
+    IReadOnlyList<GoodsReceiptDraftLine> UnitChanged)
 {
     /// <summary>True when the user should look at the receipt again before posting it.</summary>
-    public bool NeedsReview => PriceChanged.Count > 0 || Discontinued.Count > 0;
+    public bool NeedsReview => PriceChanged.Count > 0 || Discontinued.Count > 0 || UnitChanged.Count > 0;
 }
 
 /// <summary>
@@ -204,6 +247,7 @@ public sealed class GoodsReceiptDraft
         SupplierId is null ? "Chưa chọn nhà cung cấp."
         : _lines.Count == 0 ? PurchasingErrors.EmptyReceipt.Message
         : _lines.FirstOrDefault(l => !l.Product.IsActive) is { } inactive ? $"Sản phẩm \"{inactive.ProductName}\" đã ngừng kinh doanh – hãy bỏ dòng này."
+        : _lines.FirstOrDefault(l => l.IsUnitStale) is { } stale ? StaleUnitMessage(stale)
         : DiscountAmount > Subtotal ? PurchasingErrors.DiscountTooLarge.Message
         : PaidAmount > Total ? PurchasingErrors.OverPaid.Message
         : !CanChangePrices && _lines.Any(l => l.NewSellPrice is not null) ? PurchasingErrors.PriceChangeNotAllowed.Message
@@ -260,6 +304,8 @@ public sealed class GoodsReceiptDraft
             {
                 DiscountAmount = l.DiscountAmount,
                 NewSellPrice = l.NewSellPrice,
+                PackName = l.IsPack ? l.Unit : null,
+                UnitFactor = l.IsPack ? l.UnitFactor : 1,
             });
         }
 
@@ -293,10 +339,11 @@ public sealed class GoodsReceiptDraft
     }
 
     /// <summary>
-    /// Adds a product at its last cost price, or increases the quantity of its line. Inactive products are refused
-    /// as the domain would refuse them on save.
+    /// Adds a product at its last cost price (× the pack factor when <paramref name="unit"/> names a pack such as
+    /// "thùng"), or increases the quantity of its line. Inactive products are refused as the domain would refuse
+    /// them on save; a line already in another unit is not mixed – the user switches its unit instead.
     /// </summary>
-    public Result<GoodsReceiptDraftLine> Add(int productId, decimal quantity = 1)
+    public Result<GoodsReceiptDraftLine> Add(int productId, decimal quantity = 1, string? unit = null)
     {
         if (!_byId.TryGetValue(productId, out var product))
         {
@@ -308,8 +355,19 @@ public sealed class GoodsReceiptDraft
             return Error.Validation($"Sản phẩm \"{product.ProductName}\" đã ngừng kinh doanh.");
         }
 
+        if (ResolvePack(product, unit) is not { IsSuccess: true } resolved)
+        {
+            return Error.Validation($"Sản phẩm \"{product.ProductName}\" không có đơn vị \"{unit?.Trim()}\".");
+        }
+
+        var pack = resolved.Value;
         if (Find(productId) is { } existing)
         {
+            if (!ProductUnit.SameName(existing.PackName, pack?.Name))
+            {
+                return Error.Conflict(UnitMismatchMessage(existing, pack?.Name ?? product.Unit));
+            }
+
             var increased = RoundQty(existing.Quantity + quantity);
             if (increased > MaxQuantity)
             {
@@ -327,7 +385,7 @@ public sealed class GoodsReceiptDraft
             return Error.Validation($"Số lượng nhập của \"{product.ProductName}\" không hợp lệ.");
         }
 
-        var line = new GoodsReceiptDraftLine(product, rounded, Money.Round(Math.Max(0, product.CostPrice)));
+        var line = new GoodsReceiptDraftLine(product, rounded, Money.Round(Math.Max(0, product.CostPrice) * (pack?.Factor ?? 1)), pack);
         _lines.Add(line);
         OnChanged();
         return line;
@@ -342,8 +400,23 @@ public sealed class GoodsReceiptDraft
             return new GoodsReceiptScanResult(GoodsReceiptScanOutcome.Empty, null, string.Empty);
         }
 
+        StockPack? pack = null;
         var product = _catalog.FirstOrDefault(p => string.Equals(p.Barcode, text, StringComparison.Ordinal))
             ?? _catalog.FirstOrDefault(p => string.Equals(p.ProductCode, text, StringComparison.OrdinalIgnoreCase));
+        if (product is null)
+        {
+            // The barcode printed on the case (mã thùng) receives a whole case.
+            foreach (var candidate in _catalog)
+            {
+                if (candidate.PackUnits.FirstOrDefault(u => string.Equals(u.Barcode, text, StringComparison.Ordinal)) is { } match)
+                {
+                    product = candidate;
+                    pack = match;
+                    break;
+                }
+            }
+        }
+
         if (product is null)
         {
             return new GoodsReceiptScanResult(GoodsReceiptScanOutcome.NotFound, null, $"Không tìm thấy sản phẩm có mã \"{text}\".");
@@ -354,18 +427,25 @@ public sealed class GoodsReceiptDraft
             return new GoodsReceiptScanResult(GoodsReceiptScanOutcome.Inactive, null, $"Sản phẩm \"{product.ProductName}\" đã ngừng kinh doanh, không thể nhập.");
         }
 
-        var existed = Find(product.ProductId) is not null;
-        var added = Add(product.ProductId, quantity);
+        var existing = Find(product.ProductId);
+        if (existing is not null && !ProductUnit.SameName(existing.PackName, pack?.Name))
+        {
+            return new GoodsReceiptScanResult(
+                GoodsReceiptScanOutcome.UnitMismatch, existing, UnitMismatchMessage(existing, pack?.Name ?? product.Unit));
+        }
+
+        var added = Add(product.ProductId, quantity, pack?.Name);
         if (added.IsFailure)
         {
             return new GoodsReceiptScanResult(GoodsReceiptScanOutcome.NotFound, null, added.Error.Message);
         }
 
         var line = added.Value;
+        var inBase = line.IsPack ? $" (= {FormatQty(line.BaseQuantity)} {line.BaseUnit})" : string.Empty;
         return new GoodsReceiptScanResult(
-            existed ? GoodsReceiptScanOutcome.Increased : GoodsReceiptScanOutcome.Added,
+            existing is not null ? GoodsReceiptScanOutcome.Increased : GoodsReceiptScanOutcome.Added,
             line,
-            $"{line.ProductName}: SL {FormatQty(line.Quantity)} {line.Unit} × {Vnd.Format(line.UnitCost)}");
+            $"{line.ProductName}: SL {FormatQty(line.Quantity)} {line.Unit}{inBase} × {Vnd.Format(line.UnitCost)}");
     }
 
     /// <summary>Adds reorder suggestions not on the receipt yet (quantity and last cost pre-filled); returns how many were added.</summary>
@@ -449,6 +529,69 @@ public sealed class GoodsReceiptDraft
         return Result.Success();
     }
 
+    /// <summary>
+    /// Receives the line in another unit (<paramref name="unit"/>: a pack name, or null / the base unit name).
+    /// The quantity is kept – as Ctrl+U at the till, 2 lon becomes 2 thùng – and the price follows the pack so the
+    /// cost per base unit stays the same (240.000 ₫ / thùng from 10.000 ₫ / lon); a line discount larger than the new
+    /// amount is dropped. Also re-applies a pack that was resized in the catalog (<see cref="GoodsReceiptDraftLine.IsUnitStale"/>).
+    /// </summary>
+    public Result<GoodsReceiptDraftLine> ChangeUnit(int productId, string? unit)
+    {
+        if (Find(productId) is not { } line)
+        {
+            return Error.NotFound("Sản phẩm không có trong phiếu nhập.");
+        }
+
+        if (ResolvePack(line.Product, unit) is not { IsSuccess: true } resolved)
+        {
+            return Error.Validation($"Sản phẩm \"{line.ProductName}\" không có đơn vị \"{unit?.Trim()}\".");
+        }
+
+        var pack = resolved.Value;
+        var factor = pack?.Factor ?? 1;
+        if (ProductUnit.SameName(pack?.Name, line.PackName) && factor == line.UnitFactor)
+        {
+            return line;
+        }
+
+        var cost = Money.Round(line.UnitCost * factor / line.UnitFactor);
+
+        line.PackName = pack?.Name;
+        line.UnitFactor = factor;
+        line.UnitCost = cost;
+        if (line.DiscountAmount > line.GrossAmount)
+        {
+            line.DiscountAmount = 0;
+        }
+
+        OnChanged();
+        return line;
+    }
+
+    /// <summary>The next larger unit of the line, wrapping round to the base unit (Ctrl+U); the line itself when the product has no packs.</summary>
+    public Result<GoodsReceiptDraftLine> NextUnit(int productId)
+    {
+        if (Find(productId) is not { } line)
+        {
+            return Error.NotFound("Sản phẩm không có trong phiếu nhập.");
+        }
+
+        var packs = line.Product.PackUnits;
+        if (packs.Count == 0)
+        {
+            return line.IsPack ? ChangeUnit(productId, null) : line;
+        }
+
+        if (line.IsUnitStale)
+        {
+            // Re-pick the same pack at its new size, or the base unit when it is gone.
+            return ChangeUnit(productId, line.Product.FindPack(line.PackName)?.Name);
+        }
+
+        var next = packs.FirstOrDefault(p => p.Factor > line.UnitFactor);
+        return ChangeUnit(productId, next?.Name);
+    }
+
     public bool Remove(int productId)
     {
         var removed = _lines.RemoveAll(l => l.ProductId == productId) > 0;
@@ -514,13 +657,19 @@ public sealed class GoodsReceiptDraft
         var priced = new List<GoodsReceiptDraftLine>();
         var stocked = new List<GoodsReceiptDraftLine>();
         var stopped = new List<GoodsReceiptDraftLine>();
+        var resized = new List<GoodsReceiptDraftLine>();
         foreach (var line in _lines)
         {
             var before = line.Product;
             var after = byId.GetValueOrDefault(line.ProductId) ?? before with { IsActive = false };
+            var wasStale = line.IsUnitStale;
             if (before.IsActive && !after.IsActive)
             {
                 stopped.Add(line);
+            }
+            else if (!wasStale && line.IsPack && after.FindPack(line.PackName)?.Factor != line.UnitFactor)
+            {
+                resized.Add(line);
             }
             else if (before.CostPrice != after.CostPrice || before.SellPrice != after.SellPrice)
             {
@@ -538,7 +687,7 @@ public sealed class GoodsReceiptDraft
         _byId = byId;
         Allocate();
         Changed?.Invoke(this, EventArgs.Empty);
-        return new GoodsReceiptCatalogRefresh(priced, stocked, stopped);
+        return new GoodsReceiptCatalogRefresh(priced, stocked, stopped, resized);
     }
 
     /// <summary>The request for <see cref="IGoodsReceiptService.SaveDraftAsync"/>; fails with the blocker.</summary>
@@ -550,7 +699,8 @@ public sealed class GoodsReceiptDraft
         }
 
         var lines = _lines
-            .Select(l => new GoodsReceiptLineInput(l.ProductId, l.Quantity, l.UnitCost, l.DiscountAmount, l.NewSellPrice))
+            .Select(l => new GoodsReceiptLineInput(
+                l.ProductId, l.Quantity, l.UnitCost, l.DiscountAmount, l.NewSellPrice, l.PackName, l.IsPack ? l.UnitFactor : null))
             .ToList();
         return new SaveGoodsReceiptRequest(Id, SupplierId!.Value, lines, DiscountAmount, PaidAmount, SupplierInvoiceNo, Note);
     }
@@ -571,6 +721,28 @@ public sealed class GoodsReceiptDraft
 
     private static decimal RoundQty(decimal quantity) =>
         Math.Round(quantity, GoodsReceiptLine.QuantityDecimals, MidpointRounding.AwayFromZero);
+
+    /// <summary>Message for a line whose pack no longer has the size it was entered with.</summary>
+    public static string StaleUnitMessage(GoodsReceiptDraftLine line) =>
+        line.Product.FindPack(line.PackName) is { } now
+            ? $"Đơn vị \"{line.PackName}\" của \"{line.ProductName}\" đã đổi từ {line.UnitFactor} thành {now.Factor} {line.BaseUnit} – bấm Đổi đơn vị (Ctrl+U) và kiểm tra lại số lượng, giá nhập."
+            : $"\"{line.ProductName}\" không còn đơn vị \"{line.PackName}\" – bấm Đổi đơn vị (Ctrl+U) để nhập theo {line.BaseUnit}.";
+
+    private static string UnitMismatchMessage(GoodsReceiptDraftLine line, string scannedUnit) =>
+        $"\"{line.ProductName}\" đang nhập theo {line.Unit} – không cộng {scannedUnit} vào dòng này. Nhập lại số lượng hoặc bấm Đổi đơn vị (Ctrl+U).";
+
+    /// <summary>Success(null) for the base unit, Success(pack) for a known pack, Failure for an unknown unit name.</summary>
+    private static Result<StockPack?> ResolvePack(StockItem product, string? unit)
+    {
+        if (string.IsNullOrWhiteSpace(unit) || ProductUnit.SameName(unit, product.Unit))
+        {
+            return Result.Success<StockPack?>(null);
+        }
+
+        return product.FindPack(unit) is { } pack
+            ? Result.Success<StockPack?>(pack)
+            : Error.Validation("unit");
+    }
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 

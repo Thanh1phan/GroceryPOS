@@ -252,7 +252,8 @@ public sealed class InventoryService : IInventoryService
         IReadOnlyList<StockItem> items = products
             .Select(p => new StockItem(
                 p.Id, p.Code, p.Barcode, p.Name, p.CategoryId, p.Category?.Name ?? string.Empty, p.Unit,
-                p.StockQuantity, p.MinStockLevel, p.CostPrice, p.SellPrice, p.IsActive))
+                p.StockQuantity, p.MinStockLevel, p.CostPrice, p.SellPrice, p.IsActive,
+                p.Units.Count == 0 ? null : new StockPackList(p.Units.Select(u => new StockPack(u.Name, u.Factor, u.Barcode)))))
             .OrderBy(i => i.ProductName, StringComparer.Create(Vnd.Culture, ignoreCase: true))
             .ToList();
         return Result.Success(items);

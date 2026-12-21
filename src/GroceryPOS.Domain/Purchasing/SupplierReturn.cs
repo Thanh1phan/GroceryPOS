@@ -151,20 +151,20 @@ public sealed class SupplierReturn : AuditableEntity
             {
                 var receiptLine = receipt.Lines.FirstOrDefault(l => l.ProductId == product.Id)
                     ?? throw new DomainException("supplier_return.product", $"Sản phẩm \"{product.Name}\" không có trong phiếu nhập {receipt.Code}.");
-                var remaining = receiptLine.Quantity - alreadyReturned.GetValueOrDefault(product.Id);
+                var remaining = receiptLine.BaseQuantity - alreadyReturned.GetValueOrDefault(product.Id);
                 if (quantity > remaining)
                 {
                     throw new DomainException(
                         "supplier_return.quantity",
-                        $"\"{product.Name}\" chỉ còn có thể trả tối đa {remaining:0.###} {receiptLine.Unit} theo phiếu nhập {receipt.Code}.");
+                        $"\"{product.Name}\" chỉ còn có thể trả tối đa {remaining:0.###} {product.Unit} theo phiếu nhập {receipt.Code}.");
                 }
 
-                unitPrice = item.UnitPrice ?? receiptLine.EffectiveUnitCost;
-                if (unitPrice > receiptLine.EffectiveUnitCost)
+                unitPrice = item.UnitPrice ?? receiptLine.EffectiveBaseUnitCost;
+                if (unitPrice > receiptLine.EffectiveBaseUnitCost)
                 {
                     throw new DomainException(
                         "supplier_return.price",
-                        $"Giá trả của \"{product.Name}\" không được cao hơn giá nhập {Money.Format(receiptLine.EffectiveUnitCost)}.");
+                        $"Giá trả của \"{product.Name}\" không được cao hơn giá nhập {Money.Format(receiptLine.EffectiveBaseUnitCost)}.");
                 }
             }
             else

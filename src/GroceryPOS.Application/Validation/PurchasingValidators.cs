@@ -15,6 +15,11 @@ public sealed class GoodsReceiptLineInputValidator : AbstractValidator<GoodsRece
             .Must((l, discount) => discount <= l.Quantity * l.UnitCost)
             .WithMessage("Chiết khấu dòng không được vượt quá thành tiền.");
         RuleFor(l => l.NewSellPrice!.Value).PositiveMoney("Giá bán mới").When(l => l.NewSellPrice is not null);
+        RuleFor(l => l.Unit).OptionalText("Đơn vị nhập", Domain.Catalog.ProductUnit.NameMaxLength);
+        RuleFor(l => l.UnitFactor!.Value)
+            .InclusiveBetween(1, Domain.Catalog.ProductUnit.MaxFactor)
+            .WithMessage("Số lượng quy đổi không hợp lệ.")
+            .When(l => l.UnitFactor is not null);
     }
 }
 

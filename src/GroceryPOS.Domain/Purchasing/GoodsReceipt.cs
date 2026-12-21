@@ -64,6 +64,9 @@ public sealed class GoodsReceipt : AuditableEntity
 
     public bool IsDraft => Status == GoodsReceiptStatus.Draft;
     public decimal TotalQuantity => _lines.Sum(l => l.Quantity);
+
+    /// <summary>Total in base units (what enters the stock).</summary>
+    public decimal TotalBaseQuantity => _lines.Sum(l => l.BaseQuantity);
     public decimal GrossAmount => _lines.Sum(l => l.GrossAmount);
     public decimal LineDiscountTotal => _lines.Sum(l => l.DiscountAmount);
 
@@ -94,7 +97,13 @@ public sealed class GoodsReceipt : AuditableEntity
         Note = Guard.Optional(note);
     }
 
-    public GoodsReceiptLine AddLine(Product product, decimal quantity, decimal unitCost, decimal discountAmount = 0, decimal? newSellPrice = null)
+    /// <summary>
+    /// Adds a product received in <paramref name="unit"/> (a conversion unit name such as "thùng"; null or the base
+    /// unit name for the base unit). <paramref name="unitCost"/> is the price of one such unit; <paramref name="newSellPrice"/>
+    /// is always the base unit's shelf price.
+    /// </summary>
+    public GoodsReceiptLine AddLine(
+        Product product, decimal quantity, decimal unitCost, decimal discountAmount = 0, decimal? newSellPrice = null, string? unit = null)
     {
         ArgumentNullException.ThrowIfNull(product);
         EnsureDraft();
@@ -113,7 +122,7 @@ public sealed class GoodsReceipt : AuditableEntity
             throw new DomainException("receipt.duplicate", $"Sản phẩm \"{product.Name}\" đã có trong phiếu nhập.");
         }
 
-        var line = new GoodsReceiptLine(product, quantity, unitCost, discountAmount, newSellPrice);
+        var line = new GoodsReceiptLine(product, quantity, unitCost, discountAmount, newSellPrice, ResolveUnit(product, unit));
         _lines.Add(line);
         Recalculate();
         return line;
@@ -189,6 +198,15 @@ public sealed class GoodsReceipt : AuditableEntity
             {
                 throw new DomainException("receipt.product", $"Sản phẩm \"{product.Name}\" đã ngừng kinh doanh.");
             }
+
+            if (line.IsPack && product.FindUnit(line.Unit)?.Factor != line.UnitFactor)
+            {
+                // The pack was resized or removed after the line was entered: the quantity may no longer mean
+                // what the supplier delivered, so the user re-checks the line instead of stock drifting silently.
+                throw new DomainException(
+                    "receipt.unit",
+                    $"Đơn vị \"{line.Unit}\" của \"{product.Name}\" đã thay đổi (phiếu ghi {line.UnitFactor} {product.Unit}) – hãy mở phiếu và kiểm tra lại dòng này.");
+            }
         }
 
         Recalculate();
@@ -196,8 +214,8 @@ public sealed class GoodsReceipt : AuditableEntity
         foreach (var line in _lines)
         {
             var product = products[line.ProductId];
-            var landedCost = line.EffectiveUnitCost;
-            var costChange = product.ApplyPurchaseCost(line.Quantity, landedCost);
+            var landedCost = line.EffectiveBaseUnitCost;
+            var costChange = product.ApplyPurchaseCost(line.BaseQuantity, landedCost);
 
             PriceChange? sellChange = null;
             if (line.NewSellPrice is { } newPrice && newPrice != product.SellPrice)
@@ -206,7 +224,7 @@ public sealed class GoodsReceipt : AuditableEntity
             }
 
             var movement = StockMovement.Apply(
-                product, StockMovementType.GoodsReceipt, line.Quantity, completedAt, userId, Code, unitCost: landedCost);
+                product, StockMovementType.GoodsReceipt, line.BaseQuantity, completedAt, userId, Code, unitCost: landedCost);
             postings.Add(new GoodsReceiptPosting(line, product, movement, costChange, sellChange));
         }
 
@@ -229,6 +247,17 @@ public sealed class GoodsReceipt : AuditableEntity
         CancelledAt = cancelledAt;
         CancelledById = userId;
         CancelReason = Guard.Optional(reason);
+    }
+
+    private static ProductUnit? ResolveUnit(Product product, string? unit)
+    {
+        if (string.IsNullOrWhiteSpace(unit) || ProductUnit.SameName(unit, product.Unit))
+        {
+            return null;
+        }
+
+        return product.FindUnit(unit)
+            ?? throw new DomainException("receipt.unit", $"Sản phẩm \"{product.Name}\" không có đơn vị \"{unit.Trim()}\".");
     }
 
     private GoodsReceiptLine FindLine(int productId) =>

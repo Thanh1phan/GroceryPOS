@@ -101,11 +101,12 @@ public sealed class SupplierReturnService : ISupplierReturnService
                 l.ProductId,
                 l.ProductCode,
                 l.ProductName,
-                l.Unit,
-                l.Quantity,
+                // Returns go back in the base unit: a line received by the thùng is offered as its cans.
+                products.TryGetValue(l.ProductId, out var p) ? p.Unit : l.Unit,
+                l.BaseQuantity,
                 returned.GetValueOrDefault(l.ProductId),
-                products.TryGetValue(l.ProductId, out var p) ? p.StockQuantity : 0,
-                l.EffectiveUnitCost))
+                p?.StockQuantity ?? 0,
+                l.EffectiveBaseUnitCost))
             .ToList();
         return new ReturnableReceiptDto(
             receipt.Id, receipt.Code, receipt.ReceiptDate, receipt.SupplierId, supplier?.Name ?? string.Empty, supplier?.DebtBalance ?? 0, lines);

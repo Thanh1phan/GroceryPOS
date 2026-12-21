@@ -782,6 +782,10 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.Sqlite
                         .HasPrecision(18, 3)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("BaseUnit")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
                     b.Property<decimal>("DiscountAmount")
                         .HasPrecision(18, 3)
                         .HasColumnType("TEXT");
@@ -818,6 +822,11 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<decimal>("UnitCost")
                         .HasPrecision(18, 3)
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("UnitFactor")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
 
                     b.HasKey("Id");
 

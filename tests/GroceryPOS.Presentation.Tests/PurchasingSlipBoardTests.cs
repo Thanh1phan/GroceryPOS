@@ -138,6 +138,26 @@ public sealed class GoodsReceiptDetailBoardTests
     }
 }
 
+public sealed class GoodsReceiptDetailBoardUnitTests
+{
+    [Fact]
+    public void A_case_line_shows_its_size_and_judges_the_new_price_per_can()
+    {
+        // 2 thùng × 264.000 ₫ = 11.000 ₫ per can; new shelf price 15.000 ₫ per can.
+        var line = new GoodsReceiptLineDto(1, "BIA01", "Bia Tiger", "thùng", 2, 264_000, 0, 0, 528_000, 264_000, 15_000, 24, "lon");
+        var receipt = new GoodsReceiptDto(
+            7, "PN0007", GoodsReceiptStatus.Draft, "Phiếu tạm", DateTimeOffset.UnixEpoch, 3, "NPP", null, null,
+            528_000, 0, 528_000, 0, 528_000, null, null, [line]);
+
+        var board = new GoodsReceiptDetailBoard(receipt, TimeSpan.FromHours(7));
+
+        var row = Assert.Single(board.Rows);
+        Assert.Equal("thùng (24 lon)", row.Unit);
+        Assert.Equal(("+4.000 ₫ (26,7 %)", Tone.Normal), (row.Margin.Replace('\u00A0', ' '), row.MarginTone));
+        Assert.Contains("1. BIA01 · Bia Tiger: 2 thùng (= 48 lon) × 264.000 ₫ = 528.000 ₫", board.ToText().Replace('\u00A0', ' '));
+    }
+}
+
 public sealed class SupplierReturnDetailBoardTests
 {
     private static readonly TimeSpan Vn = TimeSpan.FromHours(7);

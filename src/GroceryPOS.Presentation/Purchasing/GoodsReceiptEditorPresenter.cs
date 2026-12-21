@@ -132,7 +132,8 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
     public string Heading =>
         (Draft.Code is { } code ? $"Phiếu nhập {code} · Phiếu tạm" : "Phiếu nhập hàng mới") + (Draft.IsDirty ? " *" : string.Empty);
 
-    public string HintText => "Giá nhập mặc định là giá vốn hiện tại; sửa ở khung bên phải. Tồn kho chỉ tăng khi hoàn thành phiếu.";
+    public string HintText =>
+        "Giá nhập mặc định là giá vốn hiện tại; sửa ở khung bên phải. Quét mã thùng hoặc Ctrl+U để nhập theo thùng / lốc. Tồn kho chỉ tăng khi hoàn thành phiếu.";
 
     public string NewPriceCaption => Draft.CanChangePrices ? "Giá bán mới (để trống = giữ nguyên)" : "Giá bán mới (cần quyền đổi giá)";
 
@@ -146,9 +147,41 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
     public static string LineTitle(GoodsReceiptDraftLine? line) =>
         line is null ? "Chọn một dòng để sửa" : $"{line.ProductCode} – {line.ProductName}";
 
-    public static string LineInfo(GoodsReceiptDraftLine? line) => line is null
-        ? string.Empty
-        : $"Tồn {GoodsReceiptDraft.FormatQty(line.StockBefore)} {line.Unit} · giá vốn {Vnd.Format(line.CurrentCost)}\nGiá bán hiện tại {Vnd.Format(line.CurrentSellPrice)}";
+    public static string LineInfo(GoodsReceiptDraftLine? line)
+    {
+        if (line is null)
+        {
+            return string.Empty;
+        }
+
+        var info = $"Tồn {GoodsReceiptDraft.FormatQty(line.StockBefore)} {line.BaseUnit} · giá vốn {Vnd.Format(line.CurrentCost)} / {line.BaseUnit}\n"
+            + $"Giá bán hiện tại {Vnd.Format(line.CurrentSellPrice)} / {line.BaseUnit}";
+        if (line.IsUnitStale)
+        {
+            return info + "\n" + GoodsReceiptDraft.StaleUnitMessage(line);
+        }
+
+        if (line.IsPack)
+        {
+            return info + $"\nNhập theo {line.UnitDisplay} · giá vốn {Vnd.Format(line.CurrentUnitCost)} / {line.Unit} (Ctrl+U đổi)";
+        }
+
+        return line.Product.PackUnits.Count > 0
+            ? info + $"\nCó thể nhập theo {string.Join(", ", line.Product.PackUnits.Select(p => $"{p.Name} ({p.Factor})"))} – Ctrl+U"
+            : info;
+    }
+
+    /// <summary>Caption of the cost box: the price is per unit received ("Giá nhập / thùng (chưa CK)").</summary>
+    public static string CostCaption(GoodsReceiptDraftLine? line) =>
+        line is null ? "Giá nhập / đơn vị (chưa CK)" : $"Giá nhập / {line.Unit} (chưa CK)";
+
+    /// <summary>Caption of the new shelf price box: always the base unit's price.</summary>
+    public string NewPriceCaptionFor(GoodsReceiptDraftLine? line) =>
+        line is { IsPack: true } ? $"{NewPriceCaption} – giá 1 {line.BaseUnit}" : NewPriceCaption;
+
+    /// <summary>Đổi đơn vị (Ctrl+U) makes sense: the product has packs, or the line is still in one.</summary>
+    public static bool CanChangeUnit(GoodsReceiptDraftLine? line) =>
+        line is not null && (line.IsPack || line.Product.PackUnits.Count > 0);
 
     /// <summary>Landed cost, new average cost and margin of a line: red below cost, amber on a cost jump.</summary>
     public static (string Text, Tone Tone) LinePreview(GoodsReceiptDraftLine? line)
@@ -160,9 +193,13 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
 
         var change = line.CostChangePercent is { } pct ? $" ({(pct > 0 ? "+" : string.Empty)}{pct.ToString("0.#", Vnd.Culture)}%)" : string.Empty;
         var margin = line.MarginPercent is { } m ? $"{m.ToString("0.#", Vnd.Culture)}%" : "–";
+        var landed = line.IsPack
+            ? $"{Vnd.Format(line.EffectiveUnitCost)} / {line.Unit} = {Vnd.Format(line.EffectiveBaseUnitCost)} / {line.BaseUnit}"
+            : Vnd.Format(line.EffectiveUnitCost);
+        var inBase = line.IsPack ? $" (+{GoodsReceiptDraft.FormatQty(line.BaseQuantity)})" : string.Empty;
         var text =
-            $"Giá nhập thực tế: {Vnd.Format(line.EffectiveUnitCost)}{change}\n"
-            + $"Giá vốn sau nhập: {Vnd.Format(line.NewAverageCost)} · tồn sau {GoodsReceiptDraft.FormatQty(line.StockAfter)}\n"
+            $"Giá nhập thực tế: {landed}{change}\n"
+            + $"Giá vốn sau nhập: {Vnd.Format(line.NewAverageCost)} · tồn sau {GoodsReceiptDraft.FormatQty(line.StockAfter)} {line.BaseUnit}{inBase}\n"
             + $"Giá bán {Vnd.Format(line.SellPriceAfter)} · lãi gộp {margin}";
         var tone = line.IsBelowCost ? Tone.Danger
             : line.CostChangePercent >= GoodsReceiptDraft.CostJumpPercent ? Tone.Warning
@@ -267,6 +304,11 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
                 View.Beep();
                 View.ShowMessage(result.Message, Tone.Danger);
                 break;
+            case GoodsReceiptScanOutcome.UnitMismatch:
+                View.Beep();
+                View.ShowMessage(result.Message, Tone.Warning);
+                View.RenderLines(result.Line);
+                break;
             default:
                 View.ShowMessage(result.Message, Tone.Muted);
                 View.RenderLines(result.Line);
@@ -351,6 +393,43 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Đổi đơn vị (Ctrl+U): receives the selected line in the next larger pack (lon → lốc → thùng → lon); the
+    /// quantity stays and the price follows the pack. A product without packs says where to add them.
+    /// </summary>
+    public void ChangeUnit()
+    {
+        if (View.SelectedLine is not { } line)
+        {
+            View.ShowMessage("Chọn một dòng trong phiếu để đổi đơn vị nhập.", Tone.Muted);
+            return;
+        }
+
+        if (!CanChangeUnit(line))
+        {
+            View.ShowMessage(
+                $"\"{line.ProductName}\" chưa có đơn vị quy đổi – thêm thùng / lốc ở Sản phẩm › Đơn vị quy đổi.", Tone.Muted);
+            return;
+        }
+
+        var hadDiscount = line.DiscountAmount > 0;
+        var result = Draft.NextUnit(line.ProductId);
+        if (result.IsFailure)
+        {
+            View.ShowMessage(result.Error.Message, Tone.Danger);
+            return;
+        }
+
+        var changed = result.Value;
+        var dropped = hadDiscount && changed.DiscountAmount == 0 ? " Chiết khấu dòng lớn hơn thành tiền mới nên đã bỏ." : string.Empty;
+        View.ShowMessage(
+            $"{changed.ProductName}: nhập theo {changed.UnitDisplay} · SL {GoodsReceiptDraft.FormatQty(changed.Quantity)} {changed.Unit}"
+            + $" × {Vnd.Format(changed.UnitCost)} – kiểm tra lại số lượng và giá nhập.{dropped}",
+            dropped.Length > 0 ? Tone.Warning : Tone.Muted);
+        View.RenderLines(changed);
+        View.FocusLineEditor();
     }
 
     /// <summary>Bỏ dòng (Del).</summary>
@@ -470,7 +549,8 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
 
             if (refresh.NeedsReview)
             {
-                View.ShowMessage(ReviewMessage(refresh), refresh.Discontinued.Count > 0 ? Tone.Danger : Tone.Warning);
+                View.ShowMessage(
+                    ReviewMessage(refresh), refresh.Discontinued.Count > 0 || refresh.UnitChanged.Count > 0 ? Tone.Danger : Tone.Warning);
                 return;
             }
 
@@ -541,6 +621,12 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
         if (refresh.Discontinued.Count > 0)
         {
             return $"{Names(refresh.Discontinued)} vừa ngừng kinh doanh – hãy bỏ dòng này rồi hoàn thành lại.";
+        }
+
+        if (refresh.UnitChanged.Count > 0)
+        {
+            return $"Quy cách đóng gói của {Names(refresh.UnitChanged)} vừa thay đổi – chọn dòng, bấm Đổi đơn vị (Ctrl+U) "
+                + "và kiểm tra lại số lượng, giá nhập rồi hoàn thành lại.";
         }
 
         return $"Giá vốn / giá bán của {refresh.PriceChanged.Count} sản phẩm đã thay đổi từ khi mở phiếu ({Names(refresh.PriceChanged)}). "

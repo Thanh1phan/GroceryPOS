@@ -98,8 +98,16 @@ public sealed record StockItem(
     decimal MinStockLevel,
     decimal CostPrice,
     decimal SellPrice,
-    bool IsActive)
+    bool IsActive,
+    StockPackList? Packs = null)
 {
+    /// <summary>Conversion units (thùng, lốc…) the product is also bought and sold in; empty when none.</summary>
+    public IReadOnlyList<StockPack> PackUnits => Packs ?? StockPackList.Empty;
+
+    /// <summary>The conversion unit called <paramref name="name"/> (case ignored), or null.</summary>
+    public StockPack? FindPack(string? name) =>
+        PackUnits.FirstOrDefault(p => Domain.Catalog.ProductUnit.SameName(p.Name, name));
+
     public bool IsOutOfStock => StockQuantity <= 0;
 
     public bool IsLowStock => StockQuantity <= MinStockLevel;
@@ -112,4 +120,29 @@ public sealed record StockItem(
         : IsOutOfStock ? "Hết hàng"
         : IsLowStock ? "Sắp hết"
         : "Còn hàng";
+}
+
+/// <summary>A conversion unit of a stocked product: <see cref="Factor"/> base units, with its own barcode.</summary>
+public sealed record StockPack(string Name, int Factor, string? Barcode);
+
+/// <summary>Packs of a product, smallest first; compares by content so <see cref="StockItem"/> keeps value equality.</summary>
+public sealed class StockPackList(IEnumerable<StockPack> packs) : IReadOnlyList<StockPack>, IEquatable<StockPackList>
+{
+    public static readonly StockPackList Empty = new([]);
+
+    private readonly StockPack[] _packs = packs.OrderBy(p => p.Factor).ToArray();
+
+    public StockPack this[int index] => _packs[index];
+
+    public int Count => _packs.Length;
+
+    public bool Equals(StockPackList? other) => other is not null && _packs.SequenceEqual(other._packs);
+
+    public override bool Equals(object? obj) => Equals(obj as StockPackList);
+
+    public override int GetHashCode() => _packs.Aggregate(0, HashCode.Combine);
+
+    public IEnumerator<StockPack> GetEnumerator() => ((IEnumerable<StockPack>)_packs).GetEnumerator();
+
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }

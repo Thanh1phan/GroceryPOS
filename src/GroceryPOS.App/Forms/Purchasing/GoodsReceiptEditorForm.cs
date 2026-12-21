@@ -41,6 +41,9 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
     private readonly Label _linePreview;
     private readonly ModernButton _applyLine;
     private readonly ModernButton _removeLine;
+    private readonly ModernButton _changeUnit;
+    private readonly Label _costCaption;
+    private readonly Label _newPriceCaption;
 
     private readonly Label _amounts;
     private readonly ModernCurrencyBox _discount;
@@ -108,7 +111,7 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
         _grid = new ModernDataGrid { Dock = DockStyle.Fill, EmptyText = "Quét mã, nhấn F3 để tìm hoặc F4 để thêm các SP sắp hết hàng.", PageSize = 200, ShowPager = false };
         _grid.AddTextColumn(nameof(GoodsReceiptDraftLine.ProductCode), "Mã SP", width: 90);
         _grid.AddTextColumn(nameof(GoodsReceiptDraftLine.ProductName), "Tên sản phẩm");
-        _grid.AddTextColumn(nameof(GoodsReceiptDraftLine.Unit), "ĐVT", width: 55);
+        _grid.AddTextColumn(nameof(GoodsReceiptDraftLine.UnitDisplay), "ĐVT nhập", width: 105);
         _grid.AddNumberColumn(nameof(GoodsReceiptDraftLine.StockBefore), "Tồn", width: 70, decimals: 3);
         _grid.AddNumberColumn(nameof(GoodsReceiptDraftLine.Quantity), "SL nhập", width: 80, decimals: 3);
         _grid.AddMoneyColumn(nameof(GoodsReceiptDraftLine.UnitCost), "Giá nhập", width: 105);
@@ -133,7 +136,7 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
 
         // ---- Right: line editor -------------------------------------------------------------------------
         _lineTitle = new Label { Dock = DockStyle.Top, Height = 44, Font = new Font(Font.FontFamily, 10, FontStyle.Bold), Text = GoodsReceiptEditorPresenter.LineTitle(null) };
-        _lineInfo = new Label { Dock = DockStyle.Top, Height = 44, ForeColor = SystemColors.GrayText };
+        _lineInfo = new Label { Dock = DockStyle.Top, Height = 62, ForeColor = SystemColors.GrayText };
         _qty = new ModernNumericBox { Dock = DockStyle.Top, DecimalPlaces = 3, Minimum = 0, Maximum = 1_000_000, Enabled = false };
         _cost = new ModernCurrencyBox { Dock = DockStyle.Top, Minimum = 0, Maximum = 1_000_000_000, Enabled = false };
         _lineDiscount = new ModernCurrencyBox { Dock = DockStyle.Top, Minimum = 0, Maximum = 10_000_000_000, Enabled = false };
@@ -143,23 +146,27 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
             box.EnterPressed += (_, _) => _presenter.ApplyLine(backToScan: box == _newPrice || (box == _lineDiscount && !draft.CanChangePrices));
         }
 
-        _linePreview = new Label { Dock = DockStyle.Top, Height = 70, Padding = new Padding(0, 6, 0, 0) };
+        _linePreview = new Label { Dock = DockStyle.Top, Height = 76, Padding = new Padding(0, 6, 0, 0) };
         _applyLine = new ModernButton { Text = "Ghi dòng (Enter)", Variant = ButtonVariant.Primary, IconGlyph = Glyphs.Accept, Width = 280, Height = 38, Margin = new Padding(0, 0, 0, 6), Enabled = false };
         _applyLine.Click += (_, _) => _presenter.ApplyLine(backToScan: true);
         _removeLine = new ModernButton { Text = "Bỏ dòng (Del)", Variant = ButtonVariant.Ghost, IconGlyph = Glyphs.Delete, Width = 280, Height = 38, Enabled = false };
         _removeLine.Click += (_, _) => _presenter.RemoveSelected();
-        var lineButtons = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 96, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-        lineButtons.Controls.AddRange([_applyLine, _removeLine]);
+        _changeUnit = new ModernButton { Text = "Đổi đơn vị (Ctrl+U)", Variant = ButtonVariant.Secondary, IconGlyph = Glyphs.Refresh, Width = 280, Height = 38, Margin = new Padding(0, 0, 0, 6), Enabled = false };
+        _changeUnit.Click += (_, _) => _presenter.ChangeUnit();
+        var lineButtons = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 140, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        lineButtons.Controls.AddRange([_applyLine, _changeUnit, _removeLine]);
 
         var side = new Panel { Dock = DockStyle.Right, Width = 300, Padding = new Padding(16, 0, 0, 0) };
         side.Controls.Add(lineButtons);
         side.Controls.Add(_linePreview);
         side.Controls.Add(_newPrice);
-        side.Controls.Add(Caption(presenter.NewPriceCaption));
+        _newPriceCaption = Caption(presenter.NewPriceCaption);
+        side.Controls.Add(_newPriceCaption);
         side.Controls.Add(_lineDiscount);
         side.Controls.Add(Caption("Chiết khấu dòng (₫)"));
         side.Controls.Add(_cost);
-        side.Controls.Add(Caption("Giá nhập / đơn vị (chưa CK)"));
+        _costCaption = Caption(GoodsReceiptEditorPresenter.CostCaption(null));
+        side.Controls.Add(_costCaption);
         side.Controls.Add(_qty);
         side.Controls.Add(Caption("Số lượng nhập"));
         side.Controls.Add(_lineInfo);
@@ -299,6 +306,9 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
             case Keys.Control | Keys.S:
                 _ = _presenter.SaveAsync(showMessage: true);
                 return true;
+            case Keys.Control | Keys.U:
+                _presenter.ChangeUnit();
+                return true;
         }
 
         return base.ProcessCmdKey(ref msg, keyData);
@@ -328,6 +338,9 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
         _qty.Enabled = _cost.Enabled = _lineDiscount.Enabled = enabled;
         _newPrice.Enabled = enabled && _presenter.Draft.CanChangePrices;
         _applyLine.Enabled = _removeLine.Enabled = enabled;
+        _changeUnit.Enabled = GoodsReceiptEditorPresenter.CanChangeUnit(line);
+        _costCaption.Text = GoodsReceiptEditorPresenter.CostCaption(line);
+        _newPriceCaption.Text = _presenter.NewPriceCaptionFor(line);
         foreach (var box in LineBoxes)
         {
             box.ClearValidation();

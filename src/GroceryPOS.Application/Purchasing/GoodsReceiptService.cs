@@ -133,7 +133,12 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             receipt.ClearLines();
             foreach (var line in request.Lines)
             {
-                receipt.AddLine(products[line.ProductId], line.Quantity, line.UnitCost, line.DiscountAmount, line.NewSellPrice);
+                var added = receipt.AddLine(
+                    products[line.ProductId], line.Quantity, line.UnitCost, line.DiscountAmount, line.NewSellPrice, line.Unit);
+                if (line.UnitFactor is { } expected && expected != added.UnitFactor)
+                {
+                    return PurchasingErrors.UnitChanged(added.ProductName, added.Unit, added.UnitFactor, products[line.ProductId].Unit);
+                }
             }
 
             receipt.SetDiscount(request.DiscountAmount);
@@ -402,6 +407,8 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                 l.AllocatedDiscount,
                 l.FinalAmount,
                 l.EffectiveUnitCost,
-                l.NewSellPrice))
+                l.NewSellPrice,
+                l.UnitFactor,
+                l.BaseUnit))
             .ToList());
 }

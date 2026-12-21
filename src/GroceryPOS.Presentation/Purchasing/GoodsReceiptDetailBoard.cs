@@ -170,8 +170,13 @@ public sealed class GoodsReceiptDetailBoard
         foreach (var line in _receipt.Lines)
         {
             text.Append(++number).Append(". ").Append(line.ProductCode).Append(" · ").Append(line.ProductName).Append(": ")
-                .Append(SlipFormat.Quantity(line.Quantity)).Append(' ').Append(line.Unit)
-                .Append(" × ").Append(Vnd.Format(line.UnitCost));
+                .Append(SlipFormat.Quantity(line.Quantity)).Append(' ').Append(line.Unit);
+            if (line.IsPack)
+            {
+                text.Append(" (= ").Append(SlipFormat.Quantity(line.BaseQuantity)).Append(' ').Append(line.BaseUnit).Append(')');
+            }
+
+            text.Append(" × ").Append(Vnd.Format(line.UnitCost));
             var lineDiscount = line.DiscountAmount;
             if (lineDiscount > 0)
             {
@@ -195,10 +200,10 @@ public sealed class GoodsReceiptDetailBoard
     private static GoodsReceiptDetailRow ToRow(GoodsReceiptLineDto line)
     {
         var (margin, tone) = line.NewSellPrice is { } sell
-            ? MarginOf(line.EffectiveUnitCost, sell)
+            ? MarginOf(line.EffectiveBaseUnitCost, sell) // the new selling price is the base unit's
             : (string.Empty, Tone.Normal);
         return new GoodsReceiptDetailRow(
-            line.ProductCode, line.ProductName, line.Unit, line.Quantity, line.UnitCost, line.DiscountAmount,
+            line.ProductCode, line.ProductName, line.UnitDisplay, line.Quantity, line.UnitCost, line.DiscountAmount,
             line.AllocatedDiscount, line.FinalAmount, line.EffectiveUnitCost, line.NewSellPrice, margin, tone);
     }
 

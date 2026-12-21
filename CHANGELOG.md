@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-21
+- **Nhập hàng by the thùng / lốc**: on the goods receipt editor, scanning the barcode printed on the case adds a case (`2*mã thùng` = 2 cases) at 24 × the current cost; **Ctrl+U** / "Đổi đơn vị" switches the selected line lon → lốc → thùng, keeping the quantity typed and the cost per can. The ĐVT column shows "thùng (24 lon)", the price box says "Giá nhập / thùng", and the side panel lists the packs a product can be received in.
+- **Stock and cost stay in the base unit**: 2 thùng put 48 lon into stock, the landed cost per can (after line and receipt discounts) enters the moving average, the cost-jump warning and margin compare per can, and a new shelf price on a case line is the price of one can. Scanning a can onto a line received by the case is refused with a hint instead of mixing units.
+- **Safe against pack changes**: each line keeps the unit and factor it was entered with (migration `AddGoodsReceiptUnits`, SQLite + SQL Server; old receipts count as base unit). If the thùng is resized or removed on Sản phẩm meanwhile, F9 stops with "Quy cách đóng gói … vừa thay đổi", the line shows "Đổi quy cách" and posting is blocked (also by the service and the domain) until Ctrl+U re-picks the unit.
+- Chi tiết phiếu nhập and "Sao chép phiếu" show "2 thùng (= 48 lon)", with the margin judged per can; returns to the supplier against such a receipt are offered in cans at the landed cost per can.
+- 23 new tests (Domain 189, Application 610, Infrastructure 67, UI.Controls 465, Presentation 686 – all passing).
+
 ## 2026-12-17
 - **Đơn vị quy đổi** (Sản phẩm › Đơn vị quy đổi): a product can also be sold by the lốc, thùng… – up to 4 packs, each with how many base units it holds, its own price and barcode. The dialog shows the price per lon, how much cheaper than buying singles and the profit while typing, and asks before saving a pack sold at a loss or dearer than its pieces. Prices and factors need `prices.change`; changes are audited. A barcode can belong to one product unit only.
 - **Selling by the pack**: scanning the barcode on the case sells a case. **Ctrl+U** (Đổi đơn vị) switches the cart line lon → lốc → thùng; a % discount stays, a discount in đồng is dropped with a notice. Kiểm tra giá lists the price of every unit.

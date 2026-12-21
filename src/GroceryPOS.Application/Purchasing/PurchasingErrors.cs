@@ -21,6 +21,10 @@ public static class PurchasingErrors
 
     public static readonly Error DiscountTooLarge = new("receipt.discount", "Chiết khấu phiếu nhập vượt quá tổng tiền hàng.");
 
+    public static Error UnitChanged(string product, string unit, int factor, string baseUnit) => new(
+        "receipt.unit",
+        $"Đơn vị \"{unit}\" của \"{product}\" vừa được đổi thành {factor} {baseUnit} – hãy kiểm tra lại số lượng và giá nhập dòng này.");
+
     public static readonly Error OverPaid = new("receipt.paid", "Số tiền thanh toán vượt quá tổng tiền phiếu nhập.");
 }
 
