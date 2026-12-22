@@ -6,8 +6,11 @@ using GroceryPOS.Domain.Sales;
 
 namespace GroceryPOS.Domain.Purchasing;
 
-/// <summary>One product to send back to the supplier. <see cref="UnitPrice"/> null = default price.</summary>
-public sealed record SupplierReturnItem(int ProductId, decimal Quantity, decimal? UnitPrice = null);
+/// <summary>
+/// One product to send back to the supplier. <see cref="Quantity"/> and <see cref="UnitPrice"/> are in <see cref="Unit"/>:
+/// null (or the base unit's name) for the base unit, or a conversion unit such as "thùng". <see cref="UnitPrice"/> null = default price.
+/// </summary>
+public sealed record SupplierReturnItem(int ProductId, decimal Quantity, decimal? UnitPrice = null, string? Unit = null);
 
 /// <summary>
 /// Goods sent back to a supplier (phiếu trả hàng nhà cung cấp, <c>TN{yyMMdd}-{0001}</c>): expired, damaged or
@@ -18,6 +21,8 @@ public sealed record SupplierReturnItem(int ProductId, decimal Quantity, decimal
 /// A return can reference a completed goods receipt: then only products of that receipt can be returned, at most
 /// the received quantity minus earlier returns, priced at most at the landed cost of the receipt line (default).
 /// Without a receipt the default price is the product's current cost price.
+/// Goods can go back in a pack (2 thùng): the line keeps the pack and its factor, stock leaves in the base unit and
+/// the price cap is the landed cost of the pack.
 /// Stock leaves at the current average cost, so the product's cost price does not change; the difference
 /// between the return value and the cost value is reported as <see cref="CostDifference"/>.
 /// </para>
@@ -146,30 +151,37 @@ public sealed class SupplierReturn : AuditableEntity
                 throw new DomainException("supplier_return.quantity", $"Số lượng trả của \"{product.Name}\" phải lớn hơn 0.");
             }
 
+            var pack = ResolveUnit(product, item.Unit);
+            var factor = pack?.Factor ?? 1;
+            var unitName = pack?.Name ?? product.Unit;
+            var baseQuantity = ProductUnit.ToBaseQuantity(quantity, factor);
+
             decimal unitPrice;
             if (receipt is not null)
             {
                 var receiptLine = receipt.Lines.FirstOrDefault(l => l.ProductId == product.Id)
                     ?? throw new DomainException("supplier_return.product", $"Sản phẩm \"{product.Name}\" không có trong phiếu nhập {receipt.Code}.");
                 var remaining = receiptLine.BaseQuantity - alreadyReturned.GetValueOrDefault(product.Id);
-                if (quantity > remaining)
+                if (baseQuantity > remaining)
                 {
                     throw new DomainException(
                         "supplier_return.quantity",
                         $"\"{product.Name}\" chỉ còn có thể trả tối đa {remaining:0.###} {product.Unit} theo phiếu nhập {receipt.Code}.");
                 }
 
-                unitPrice = item.UnitPrice ?? receiptLine.EffectiveBaseUnitCost;
-                if (unitPrice > receiptLine.EffectiveBaseUnitCost)
+                var cap = receiptLine.LandedCostOf(factor);
+                unitPrice = item.UnitPrice ?? cap;
+                if (unitPrice > cap)
                 {
                     throw new DomainException(
                         "supplier_return.price",
-                        $"Giá trả của \"{product.Name}\" không được cao hơn giá nhập {Money.Format(receiptLine.EffectiveBaseUnitCost)}.");
+                        $"Giá trả của \"{product.Name}\" không được cao hơn giá nhập {Money.Format(cap)}"
+                        + (factor == 1 ? "." : $" / {unitName}."));
                 }
             }
             else
             {
-                unitPrice = item.UnitPrice ?? product.CostPrice;
+                unitPrice = item.UnitPrice ?? Money.Round(product.CostPrice * factor);
             }
 
             if (unitPrice < 0 || unitPrice != Money.Round(unitPrice))
@@ -177,14 +189,15 @@ public sealed class SupplierReturn : AuditableEntity
                 throw new DomainException("supplier_return.price", $"Giá trả của \"{product.Name}\" không hợp lệ.");
             }
 
-            if (quantity > product.StockQuantity)
+            if (baseQuantity > product.StockQuantity)
             {
                 throw new DomainException(
                     "supplier_return.stock",
-                    $"Không đủ tồn kho để trả \"{product.Name}\" (tồn {product.StockQuantity:0.###} {product.Unit}).");
+                    $"Không đủ tồn kho để trả \"{product.Name}\" (tồn {product.StockQuantity:0.###} {product.Unit}"
+                    + (factor == 1 ? ")." : $", cần {baseQuantity:0.###} {product.Unit} cho {quantity:0.###} {unitName})."));
             }
 
-            result._lines.Add(new SupplierReturnLine(product, quantity, unitPrice));
+            result._lines.Add(new SupplierReturnLine(product, quantity, unitPrice, pack));
         }
 
         // 2. Settlement: refund now and/or deduct from debt.
@@ -221,7 +234,7 @@ public sealed class SupplierReturn : AuditableEntity
             movements.Add(StockMovement.Apply(
                 product,
                 StockMovementType.SupplierReturn,
-                -line.Quantity,
+                -line.BaseQuantity,
                 returnDate,
                 userId,
                 code,
@@ -236,21 +249,38 @@ public sealed class SupplierReturn : AuditableEntity
 
         return new SupplierReturnPosting(result, movements);
     }
+
+    private static ProductUnit? ResolveUnit(Product product, string? unit)
+    {
+        if (string.IsNullOrWhiteSpace(unit) || ProductUnit.SameName(unit, product.Unit))
+        {
+            return null;
+        }
+
+        return product.FindUnit(unit)
+            ?? throw new DomainException("supplier_return.unit", $"Sản phẩm \"{product.Name}\" không có đơn vị \"{unit.Trim()}\".");
+    }
 }
 
-/// <summary>A returned product with the price agreed with the supplier and the cost it left stock with.</summary>
+/// <summary>
+/// A returned product with the price agreed with the supplier and the cost it left stock with. Quantity and price are
+/// in <see cref="Unit"/> (the base unit or a pack such as "thùng", factor snapshotted in <see cref="UnitFactor"/>);
+/// the cost is per base unit.
+/// </summary>
 public sealed class SupplierReturnLine : Entity
 {
     private SupplierReturnLine()
     {
     }
 
-    internal SupplierReturnLine(Product product, decimal quantity, decimal unitPrice)
+    internal SupplierReturnLine(Product product, decimal quantity, decimal unitPrice, ProductUnit? pack = null)
     {
         ProductId = product.Id;
         ProductCode = product.Code;
         ProductName = product.Name;
-        Unit = product.Unit;
+        Unit = pack?.Name ?? product.Unit;
+        UnitFactor = pack?.Factor ?? 1;
+        BaseUnit = pack is null ? null : product.Unit;
         Quantity = quantity;
         UnitPrice = unitPrice;
         CostPrice = product.CostPrice;
@@ -260,18 +290,33 @@ public sealed class SupplierReturnLine : Entity
     public int ProductId { get; private set; }
     public string ProductCode { get; private set; } = string.Empty;
     public string ProductName { get; private set; } = string.Empty;
+
+    /// <summary>Unit returned: the base unit, or a pack such as "thùng".</summary>
     public string Unit { get; private set; } = string.Empty;
+
+    /// <summary>Base units in one <see cref="Unit"/> when the return was made (1 for the base unit).</summary>
+    public int UnitFactor { get; private set; } = 1;
+
+    /// <summary>The product's base unit when returned in a pack ("lon"); null for the base unit.</summary>
+    public string? BaseUnit { get; private set; }
+
+    /// <summary>Quantity in <see cref="Unit"/>.</summary>
     public decimal Quantity { get; private set; }
 
-    /// <summary>Price per unit the supplier credits (VND).</summary>
+    /// <summary>Price per <see cref="Unit"/> the supplier credits (VND).</summary>
     public decimal UnitPrice { get; private set; }
 
-    /// <summary>Average cost per unit when the goods left stock (VND).</summary>
+    /// <summary>Average cost per base unit when the goods left stock (VND).</summary>
     public decimal CostPrice { get; private set; }
+
+    public bool IsPack => UnitFactor > 1;
+
+    /// <summary>Quantity in the base unit: what left the stock.</summary>
+    public decimal BaseQuantity => ProductUnit.ToBaseQuantity(Quantity, UnitFactor);
 
     public decimal Amount => Money.Round(Quantity * UnitPrice);
 
-    public decimal CostValue => Money.Round(Quantity * CostPrice);
+    public decimal CostValue => Money.Round(BaseQuantity * CostPrice);
 }
 
 /// <summary>Outcome of <see cref="SupplierReturn.Create"/>: the return and its ledger entries.</summary>

@@ -101,12 +101,15 @@ public sealed class SupplierReturnService : ISupplierReturnService
                 l.ProductId,
                 l.ProductCode,
                 l.ProductName,
-                // Returns go back in the base unit: a line received by the thùng is offered as its cans.
+                // Quantities in the base unit; the unit received is passed along so a return by the thùng is capped at its cost.
                 products.TryGetValue(l.ProductId, out var p) ? p.Unit : l.Unit,
                 l.BaseQuantity,
                 returned.GetValueOrDefault(l.ProductId),
                 p?.StockQuantity ?? 0,
-                l.EffectiveBaseUnitCost))
+                l.EffectiveBaseUnitCost,
+                l.IsPack ? l.Unit : null,
+                l.UnitFactor,
+                l.EffectiveUnitCost))
             .ToList();
         return new ReturnableReceiptDto(
             receipt.Id, receipt.Code, receipt.ReceiptDate, receipt.SupplierId, supplier?.Name ?? string.Empty, supplier?.DebtBalance ?? 0, lines);
@@ -156,6 +159,21 @@ public sealed class SupplierReturnService : ISupplierReturnService
             return PurchasingErrors.ProductNotFound(missing);
         }
 
+        foreach (var line in request.Lines)
+        {
+            // The screen priced and capped the line for a pack size it read earlier: refuse rather than send back
+            // a different number of cans than the user saw.
+            if (line.UnitFactor is { } expected && !string.IsNullOrWhiteSpace(line.Unit))
+            {
+                var product = products[line.ProductId];
+                var actual = Domain.Catalog.ProductUnit.SameName(line.Unit, product.Unit) ? 1 : product.FindUnit(line.Unit)?.Factor;
+                if (actual != expected)
+                {
+                    return PurchasingErrors.ReturnUnitChanged(product.Name, line.Unit.Trim(), actual, product.Unit);
+                }
+            }
+        }
+
         var now = _clock.GetUtcNow();
         var userId = _currentUser.Session!.UserId;
         var debtBefore = supplier.DebtBalance;
@@ -168,7 +186,7 @@ public sealed class SupplierReturnService : ISupplierReturnService
                 supplier,
                 receipt,
                 alreadyReturned,
-                request.Lines.Select(l => new SupplierReturnItem(l.ProductId, l.Quantity, l.UnitPrice)).ToList(),
+                request.Lines.Select(l => new SupplierReturnItem(l.ProductId, l.Quantity, l.UnitPrice, l.Unit)).ToList(),
                 products,
                 request.RefundAmount,
                 request.RefundMethod,
@@ -256,7 +274,7 @@ public sealed class SupplierReturnService : ISupplierReturnService
         (await _returns.ListByGoodsReceiptAsync(receiptId, cancellationToken))
             .SelectMany(r => r.Lines)
             .GroupBy(l => l.ProductId)
-            .ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+            .ToDictionary(g => g.Key, g => g.Sum(l => l.BaseQuantity));
 
     private async Task<string> NextCodeAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -294,6 +312,6 @@ public sealed class SupplierReturnService : ISupplierReturnService
         ret.CostDifference,
         ret.Lines
             .Select(l => new SupplierReturnLineDto(
-                l.ProductId, l.ProductCode, l.ProductName, l.Unit, l.Quantity, l.UnitPrice, l.Amount, l.CostPrice, l.CostValue))
+                l.ProductId, l.ProductCode, l.ProductName, l.Unit, l.Quantity, l.UnitPrice, l.Amount, l.CostPrice, l.CostValue, l.UnitFactor, l.BaseUnit))
             .ToList());
 }

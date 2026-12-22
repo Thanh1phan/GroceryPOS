@@ -78,6 +78,13 @@ public sealed class GoodsReceiptLine : Entity
     /// <summary>Landed cost of one base unit – the cost that enters the moving average.</summary>
     public decimal EffectiveBaseUnitCost => UnitFactor == 1 ? EffectiveUnitCost : Money.Round(FinalAmount / BaseQuantity);
 
+    /// <summary>
+    /// Landed cost of a unit holding <paramref name="factor"/> base units – the most a supplier return may credit per
+    /// such unit. The line's own unit keeps its exact landed cost; any other is priced from the cost per base unit.
+    /// </summary>
+    public decimal LandedCostOf(int factor) =>
+        factor == UnitFactor ? EffectiveUnitCost : Money.Round(EffectiveBaseUnitCost * factor);
+
     internal void Update(decimal quantity, decimal unitCost, decimal discountAmount, decimal? newSellPrice)
     {
         var rounded = Math.Round(quantity, QuantityDecimals, MidpointRounding.AwayFromZero);

@@ -429,4 +429,97 @@ public sealed class SupplierReturnEditorPresenterTests
         Assert.Equal("SC01 – Sữa chua", SupplierReturnEditorPresenter.LineTitle(yogurt));
         Assert.Contains($"Giá nhập thực tế {Vnd.Format(5_500)} (giá trả tối đa)", SupplierReturnEditorPresenter.LineInfo(yogurt));
     }
+
+    private static readonly StockItem Beer = new(
+        4, "BIA01", "BEERCAN", "Bia Tiger lon", 3, "Đồ uống", "lon", 72, 0, 10_500, 15_000, true,
+        new StockPackList([new StockPack("lốc", 6, "PACK6"), new StockPack("thùng", 24, "CASE24")]));
+
+    private static ReturnableReceiptDto BeerReceipt() => new(
+        12,
+        "PN261220-0001",
+        new DateTimeOffset(2026, 12, 20, 3, 0, 0, TimeSpan.Zero),
+        7,
+        "Vinamilk",
+        756_000,
+        [new ReturnableReceiptLineDto(4, "BIA01", "Bia Tiger lon", "lon", 72, 0, 72, 10_500, "thùng", 24, 252_000)]);
+
+    private static async Task<(TestHost Host, SupplierReturnEditorPresenter Presenter, FakeReturnEditorView View)> OpenBeerAsync()
+    {
+        var host = new TestHost(Permissions.PurchasesManage);
+        host.Inventory.Stock.Add(Beer);
+        host.Suppliers.Items.Add(Vinamilk(756_000));
+        host.SupplierReturns.Returnable[BeerReceipt().Code] = BeerReceipt();
+        var presenter = host.Get<SupplierReturnEditorPresenter>().For([Beer], [Vinamilk(756_000)]);
+        var view = new FakeReturnEditorView();
+        presenter.Attach(view);
+        await presenter.StartAsync(receiptCode: BeerReceipt().Code);
+        return (host, presenter, view);
+    }
+
+    [Fact]
+    public async Task A_case_receipt_line_shows_case_limits_prices_and_the_units_to_switch_to()
+    {
+        var (host, presenter, view) = await OpenBeerAsync();
+        using var _host = host;
+        var line = presenter.Sheet!.Lines[0];
+
+        Assert.Equal(
+            "Trả được tối đa 3 thùng (72 lon) · tồn 72 lon\n"
+            + $"Giá nhập thực tế {Vnd.Format(252_000)} / thùng (giá trả tối đa)\n"
+            + $"Giá vốn hiện tại {Vnd.Format(10_500)} / lon\n"
+            + "Trả theo: lon · lốc 6 · thùng 24 (Ctrl+U để đổi)",
+            SupplierReturnEditorPresenter.LineInfo(line));
+        Assert.Equal("Giá trả / thùng", SupplierReturnEditorPresenter.PriceCaption(line));
+        Assert.Equal("Giá trả", SupplierReturnEditorPresenter.PriceCaption(null));
+        Assert.True(SupplierReturnEditorPresenter.CanChangeUnit(line));
+        Assert.False(SupplierReturnEditorPresenter.CanChangeUnit(null));
+        Assert.Equal(Tone.Info, SupplierReturnEditorPresenter.CellTone(line, nameof(SupplierReturnSheetLine.UnitDisplay)));
+
+        presenter.Scan("2*CASE24");
+        Assert.Contains("SL 48", presenter.TotalsLine.Text);
+        Assert.Contains("Ctrl+U", view.Messages[0].Text);
+    }
+
+    [Fact]
+    public async Task Change_unit_cycles_the_selected_line_and_says_when_loose_cans_drop_out()
+    {
+        var (host, presenter, view) = await OpenBeerAsync();
+        using var _host = host;
+        var sheet = presenter.Sheet!;
+        var line = sheet.Lines[0];
+        view.SelectedLine = line;
+        sheet.ChangeUnit(line.ProductId, null);
+        sheet.SetQuantity(line.ProductId, 30);
+        sheet.ChangeUnit(line.ProductId, "lốc");                // 5 lốc
+
+        presenter.ChangeUnitSelected();                          // lốc → thùng: 1 thùng, 6 lon dropped
+
+        Assert.Equal(("thùng", 1m), (line.Unit, line.Quantity));
+        Assert.Equal(Tone.Warning, view.LastMessage.Tone);
+        Assert.Contains("trả theo thùng (24 lon) – 1 thùng (= 24 lon)", view.LastMessage.Text);
+        Assert.Contains("6 lon lẻ không còn trong phiếu", view.LastMessage.Text);
+        Assert.Equal("qty", view.Focus[^1]);
+
+        presenter.ChangeUnitSelected();                          // thùng → lon
+        Assert.Equal(("lon", 24m), (line.Unit, line.Quantity));
+        Assert.Equal(Tone.Muted, view.LastMessage.Tone);
+    }
+
+    [Fact]
+    public async Task Change_unit_without_packs_or_a_selection_is_refused()
+    {
+        var (host, presenter, view) = Open();
+        using var _host = host;
+        presenter.ChangeUnitSelected();
+        Assert.Equal((SupplierReturnEditorPresenter.NoSheetMessage, Tone.Danger), view.LastMessage);
+
+        await presenter.StartAsync(receiptCode: "PN261201-0001");
+        presenter.ChangeUnitSelected();
+        Assert.Equal("Chọn một dòng để đổi đơn vị.", view.LastMessage.Text);
+
+        view.SelectedLine = presenter.Sheet!.Lines[0];
+        presenter.ChangeUnitSelected();
+        Assert.Contains("chưa có đơn vị quy đổi", view.LastMessage.Text);
+        Assert.Equal(1, view.Beeps);
+    }
 }

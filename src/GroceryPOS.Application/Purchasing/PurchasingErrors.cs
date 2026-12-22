@@ -21,6 +21,12 @@ public static class PurchasingErrors
 
     public static readonly Error DiscountTooLarge = new("receipt.discount", "Chiết khấu phiếu nhập vượt quá tổng tiền hàng.");
 
+    public static Error ReturnUnitChanged(string product, string unit, int? factor, string baseUnit) => new(
+        "supplier_return.unit",
+        factor is { } f
+            ? $"Đơn vị \"{unit}\" của \"{product}\" vừa được đổi thành {f} {baseUnit} – hãy kiểm tra lại số lượng và giá trả dòng này."
+            : $"\"{product}\" không còn đơn vị \"{unit}\" – hãy trả theo {baseUnit} hoặc đơn vị khác.");
+
     public static Error UnitChanged(string product, string unit, int factor, string baseUnit) => new(
         "receipt.unit",
         $"Đơn vị \"{unit}\" của \"{product}\" vừa được đổi thành {factor} {baseUnit} – hãy kiểm tra lại số lượng và giá nhập dòng này.");

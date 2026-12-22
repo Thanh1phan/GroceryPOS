@@ -74,6 +74,11 @@ public sealed class CreateSupplierReturnRequestValidator : AbstractValidator<Cre
             line.RuleFor(l => l.ProductId).Id("Sản phẩm không hợp lệ.");
             line.RuleFor(l => l.Quantity).PositiveQuantity();
             line.RuleFor(l => l.UnitPrice!.Value).Money("Đơn giá trả").When(l => l.UnitPrice is not null);
+            line.RuleFor(l => l.Unit).OptionalText("Đơn vị trả", Domain.Catalog.ProductUnit.NameMaxLength);
+            line.RuleFor(l => l.UnitFactor!.Value)
+                .InclusiveBetween(1, Domain.Catalog.ProductUnit.MaxFactor)
+                .WithMessage("Số lượng quy đổi không hợp lệ.")
+                .When(l => l.UnitFactor is not null);
         });
         RuleFor(r => r.Reason).RequiredText("Vui lòng nhập lý do trả hàng.", "Lý do");
         RuleFor(r => r.RefundAmount).Money("Số tiền NCC hoàn");

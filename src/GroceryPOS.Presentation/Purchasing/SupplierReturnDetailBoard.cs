@@ -90,7 +90,7 @@ public sealed class SupplierReturnDetailBoard
             return
             [
                 new SlipStat("Giá trị hàng trả", Vnd.Format(_return.Total),
-                    $"{SlipFormat.Count(_return.Lines.Count)} mặt hàng · SL {SlipFormat.Quantity(_return.Lines.Sum(l => l.Quantity))}", Tone.Info),
+                    $"{SlipFormat.Count(_return.Lines.Count)} mặt hàng · SL {SlipFormat.Quantity(_return.Lines.Sum(l => l.BaseQuantity))}", Tone.Info),
                 new SlipStat("NCC hoàn tiền", Vnd.Format(_return.RefundAmount),
                     _return.RefundAmount > 0 ? _return.RefundMethodName ?? "đã hoàn" : "không hoàn tiền",
                     _return.RefundAmount > 0 ? Tone.Success : Tone.Normal),
@@ -135,8 +135,13 @@ public sealed class SupplierReturnDetailBoard
         foreach (var line in _return.Lines)
         {
             text.Append(++number).Append(". ").Append(line.ProductCode).Append(" · ").Append(line.ProductName).Append(": ")
-                .Append(SlipFormat.Quantity(line.Quantity)).Append(' ').Append(line.Unit)
-                .Append(" × ").Append(Vnd.Format(line.UnitPrice))
+                .Append(SlipFormat.Quantity(line.Quantity)).Append(' ').Append(line.Unit);
+            if (line.IsPack)
+            {
+                text.Append(" (= ").Append(SlipFormat.Quantity(line.BaseQuantity)).Append(' ').Append(line.BaseUnit).Append(')');
+            }
+
+            text.Append(" × ").Append(Vnd.Format(line.UnitPrice))
                 .Append(" = ").AppendLine(Vnd.Format(line.Amount));
         }
 
@@ -158,7 +163,9 @@ public sealed class SupplierReturnDetailBoard
     {
         var gap = line.Amount - line.CostValue;
         return new SupplierReturnDetailRow(
-            line.ProductCode, line.ProductName, line.Unit, line.Quantity, line.UnitPrice, line.Amount, line.CostPrice,
+            // Cost shown per unit returned (a thùng's cost next to a thùng's price); stock left at the cost per can.
+            line.ProductCode, line.ProductName, line.UnitDisplay, line.Quantity, line.UnitPrice, line.Amount,
+            line.IsPack ? Math.Round(line.CostPrice * line.UnitFactor, 0, MidpointRounding.AwayFromZero) : line.CostPrice,
             line.CostValue, SlipFormat.Signed(gap), gap < 0 ? Tone.Danger : Tone.Normal);
     }
 }

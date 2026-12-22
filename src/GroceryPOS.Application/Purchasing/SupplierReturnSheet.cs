@@ -2,14 +2,21 @@ using GroceryPOS.Application.Common;
 using GroceryPOS.Application.Formatting;
 using GroceryPOS.Application.Inventory;
 using GroceryPOS.Application.Sales;
+using GroceryPOS.Domain.Catalog;
 using GroceryPOS.Domain.Inventory;
 using GroceryPOS.Domain.Sales;
 
 namespace GroceryPOS.Application.Purchasing;
 
-/// <summary>One product on the supplier return screen with the quantity and price picked to send back.</summary>
+/// <summary>
+/// One product on the supplier return screen with the quantity and price picked to send back. Stock, receipt
+/// quantities, limits and cost are kept in the product's base unit ("lon"); the pick (<see cref="Quantity"/>,
+/// <see cref="UnitPrice"/>) is in <see cref="Unit"/>, which may be a pack such as "thùng" (<see cref="UnitFactor"/>).
+/// </summary>
 public sealed class SupplierReturnSheetLine
 {
+    private readonly ReturnableReceiptLineDto? _receiptLine;
+
     internal SupplierReturnSheetLine(
         int productId,
         string productCode,
@@ -22,20 +29,24 @@ public sealed class SupplierReturnSheetLine
         decimal returnedBefore,
         decimal maxQuantity,
         decimal defaultUnitPrice,
-        decimal? maxUnitPrice)
+        decimal? maxUnitPrice,
+        IReadOnlyList<StockPack>? packs = null,
+        ReturnableReceiptLineDto? receiptLine = null)
     {
         ProductId = productId;
         ProductCode = productCode;
         Barcode = barcode;
         ProductName = productName;
-        Unit = unit;
+        BaseUnit = unit;
         StockQuantity = stockQuantity;
         CostPrice = costPrice;
         ReceivedQuantity = receivedQuantity;
         ReturnedBefore = returnedBefore;
-        MaxQuantity = Math.Max(0, maxQuantity);
-        DefaultUnitPrice = defaultUnitPrice;
-        MaxUnitPrice = maxUnitPrice;
+        BaseMaxQuantity = Math.Max(0, maxQuantity);
+        BaseDefaultUnitPrice = defaultUnitPrice;
+        BaseMaxUnitPrice = maxUnitPrice;
+        Packs = packs ?? StockPackList.Empty;
+        _receiptLine = receiptLine;
         UnitPrice = defaultUnitPrice;
     }
 
@@ -43,31 +54,67 @@ public sealed class SupplierReturnSheetLine
     public string ProductCode { get; }
     public string? Barcode { get; }
     public string ProductName { get; }
-    public string Unit { get; }
 
-    /// <summary>Stock on hand now; goods cannot be returned beyond it.</summary>
+    /// <summary>The product's base unit ("lon"): stock and limits are in it.</summary>
+    public string BaseUnit { get; }
+
+    /// <summary>Unit the goods go back in: the pack name, or the base unit.</summary>
+    public string Unit => PackName ?? BaseUnit;
+
+    /// <summary>Pack picked for the return ("thùng"); null for the base unit.</summary>
+    public string? PackName { get; private set; }
+
+    /// <summary>Base units in one <see cref="Unit"/> as the pack was read (1 for the base unit).</summary>
+    public int UnitFactor { get; private set; } = 1;
+
+    public bool IsPack => PackName is not null;
+
+    /// <summary>"thùng (24 lon)" for a pack, the base unit otherwise.</summary>
+    public string UnitDisplay => IsPack ? $"{PackName} ({UnitFactor} {BaseUnit})" : BaseUnit;
+
+    /// <summary>Packs (thùng, lốc…) the product can be returned in, smallest first.</summary>
+    public IReadOnlyList<StockPack> Packs { get; internal set; }
+
+    /// <summary>The pack was resized or removed on Sản phẩm after it was picked: the line must be re-checked.</summary>
+    public bool IsUnitStale => IsPack && Packs.FirstOrDefault(p => ProductUnit.SameName(p.Name, PackName))?.Factor != UnitFactor;
+
+    /// <summary>Stock on hand now (base unit); goods cannot be returned beyond it.</summary>
     public decimal StockQuantity { get; internal set; }
 
-    /// <summary>Current moving-average cost: the value at which the goods leave stock.</summary>
+    /// <summary>Current moving-average cost of one base unit: the value at which the goods leave stock.</summary>
     public decimal CostPrice { get; internal set; }
 
-    /// <summary>Quantity on the goods receipt (null for a return not tied to a receipt).</summary>
+    /// <summary>Quantity on the goods receipt in the base unit (null for a return not tied to a receipt).</summary>
     public decimal? ReceivedQuantity { get; }
 
-    /// <summary>Quantity of the receipt line already returned by earlier returns.</summary>
+    /// <summary>Base units of the receipt line already returned by earlier returns.</summary>
     public decimal ReturnedBefore { get; internal set; }
 
-    /// <summary>Most that can be returned now: receipt remainder and stock on hand, whichever is smaller.</summary>
-    public decimal MaxQuantity { get; internal set; }
+    /// <summary>Most that can be returned now in the base unit: receipt remainder and stock on hand, whichever is smaller.</summary>
+    public decimal BaseMaxQuantity { get; internal set; }
 
-    /// <summary>Price used when the user does not type one: landed cost of the receipt line, or the current cost.</summary>
-    public decimal DefaultUnitPrice { get; internal set; }
+    /// <summary>Most that can be returned now in <see cref="Unit"/> (whole packs for a pack).</summary>
+    public decimal MaxQuantity => UnitFactor == 1 ? BaseMaxQuantity : Math.Floor(BaseMaxQuantity / UnitFactor);
 
-    /// <summary>Upper bound for the return price (landed cost of the receipt line); null = no bound.</summary>
-    public decimal? MaxUnitPrice { get; }
+    /// <summary>Default price of one base unit: landed cost of the receipt line, or the current cost.</summary>
+    public decimal BaseDefaultUnitPrice { get; internal set; }
 
+    /// <summary>Upper bound for the price of one base unit (landed cost of the receipt line); null = no bound.</summary>
+    public decimal? BaseMaxUnitPrice { get; }
+
+    /// <summary>Price used when the user does not type one, per <see cref="Unit"/>.</summary>
+    public decimal DefaultUnitPrice => _receiptLine is { } r ? r.LandedCostOf(UnitFactor) : Money.Round(BaseDefaultUnitPrice * UnitFactor);
+
+    /// <summary>Upper bound for the return price per <see cref="Unit"/>; null = no bound.</summary>
+    public decimal? MaxUnitPrice => _receiptLine is { } r ? r.LandedCostOf(UnitFactor) : null;
+
+    /// <summary>Quantity picked, in <see cref="Unit"/>.</summary>
     public decimal Quantity { get; internal set; }
 
+    /// <summary>Quantity picked in the base unit: what leaves the stock.</summary>
+    public decimal BaseQuantity => ProductUnit.ToBaseQuantity(Quantity, UnitFactor);
+
+    /// <summary>Price per <see cref="Unit"/>.</summary>
     public decimal UnitPrice { get; internal set; }
 
     public bool IsSelected => Quantity > 0;
@@ -76,19 +123,34 @@ public sealed class SupplierReturnSheetLine
     public decimal Amount => Money.Round(Quantity * UnitPrice);
 
     /// <summary>Stock value leaving the store, as <c>SupplierReturnLine.CostValue</c>.</summary>
-    public decimal CostValue => Money.Round(Quantity * CostPrice);
+    public decimal CostValue => Money.Round(BaseQuantity * CostPrice);
 
     public bool PriceChanged => UnitPrice != DefaultUnitPrice;
 
     /// <summary>Nothing more can be returned from this line (already returned or out of stock).</summary>
-    public bool IsExhausted => MaxQuantity <= 0;
+    public bool IsExhausted => BaseMaxQuantity <= 0;
+
+    /// <summary>"2 thùng (= 48 lon)" for a pack, "5 lon" otherwise.</summary>
+    public string QuantityText => IsPack
+        ? $"{SupplierReturnSheet.FormatQty(Quantity)} {PackName} (= {SupplierReturnSheet.FormatQty(BaseQuantity)} {BaseUnit})"
+        : $"{SupplierReturnSheet.FormatQty(Quantity)} {BaseUnit}";
 
     /// <summary>Short note for the grid: why the line is limited.</summary>
     public string LimitText =>
-        ReceivedQuantity is { } received && received - ReturnedBefore <= 0 ? "Đã trả hết"
+        IsUnitStale ? "Đổi quy cách"
+        : ReceivedQuantity is { } received && received - ReturnedBefore <= 0 ? "Đã trả hết"
         : StockQuantity <= 0 ? "Hết tồn kho"
+        : IsPack && MaxQuantity == 0 ? $"Chưa đủ 1 {PackName}"
         : ReceivedQuantity is { } r && StockQuantity < r - ReturnedBefore ? $"Tồn chỉ còn {SupplierReturnSheet.FormatQty(StockQuantity)}"
         : string.Empty;
+
+    internal StockPack? FindPack(string? name) => Packs.FirstOrDefault(p => ProductUnit.SameName(p.Name, name));
+
+    internal void SetUnit(StockPack? pack)
+    {
+        PackName = pack?.Name;
+        UnitFactor = pack?.Factor ?? 1;
+    }
 }
 
 public enum SupplierReturnScanOutcome
@@ -99,6 +161,7 @@ public enum SupplierReturnScanOutcome
     AtMaximum,
     Added,
     Increased,
+    UnitMismatch,
 }
 
 public sealed record SupplierReturnScanResult(SupplierReturnScanOutcome Outcome, SupplierReturnSheetLine? Line, string Message)
@@ -166,7 +229,7 @@ public sealed class SupplierReturnSheet
         foreach (var line in receipt.Lines)
         {
             var product = sheet._catalog.FirstOrDefault(p => p.ProductId == line.ProductId);
-            sheet._lines.Add(new SupplierReturnSheetLine(
+            var sheetLine = new SupplierReturnSheetLine(
                 line.ProductId,
                 line.ProductCode,
                 product?.Barcode,
@@ -178,7 +241,22 @@ public sealed class SupplierReturnSheet
                 line.ReturnedQuantity,
                 line.MaxReturnable,
                 line.LandedUnitCost,
-                line.LandedUnitCost));
+                line.LandedUnitCost,
+                product?.PackUnits,
+                line);
+
+            // Goods received by the thùng are offered back by the thùng, while that pack still has the same size and
+            // at least one whole case can still go back (otherwise the cans left are offered).
+            if (line.ReceivedUnit is { } received
+                && sheetLine.FindPack(received) is { } pack
+                && pack.Factor == line.ReceivedUnitFactor
+                && line.MaxReturnable >= pack.Factor)
+            {
+                sheetLine.SetUnit(pack);
+                sheetLine.UnitPrice = sheetLine.DefaultUnitPrice;
+            }
+
+            sheet._lines.Add(sheetLine);
         }
 
         return sheet;
@@ -219,7 +297,8 @@ public sealed class SupplierReturnSheet
 
     public int SelectedLineCount => _lines.Count(l => l.IsSelected);
 
-    public decimal TotalQuantity => _lines.Sum(l => l.Quantity);
+    /// <summary>Quantity picked in base units (2 thùng of 24 count as 48).</summary>
+    public decimal TotalQuantity => _lines.Sum(l => l.BaseQuantity);
 
     /// <summary>Value of the goods sent back (giá trị hàng trả).</summary>
     public decimal Total => _lines.Sum(l => l.Amount);
@@ -264,19 +343,25 @@ public sealed class SupplierReturnSheet
 
             foreach (var line in SelectedLines)
             {
-                if (line.Quantity > line.StockQuantity)
+                if (line.IsUnitStale)
                 {
-                    return $"Không đủ tồn kho để trả \"{line.ProductName}\" (tồn {FormatQty(line.StockQuantity)} {line.Unit}).";
+                    return StaleUnitMessage(line);
                 }
 
-                if (line.Quantity > line.MaxQuantity)
+                if (line.BaseQuantity > line.StockQuantity)
                 {
-                    return $"\"{line.ProductName}\" chỉ còn có thể trả tối đa {FormatQty(line.MaxQuantity)} {line.Unit}.";
+                    return $"Không đủ tồn kho để trả \"{line.ProductName}\" (tồn {FormatQty(line.StockQuantity)} {line.BaseUnit}).";
+                }
+
+                if (line.BaseQuantity > line.BaseMaxQuantity)
+                {
+                    return $"\"{line.ProductName}\" chỉ còn có thể trả tối đa {FormatQty(line.BaseMaxQuantity)} {line.BaseUnit}.";
                 }
 
                 if (line.MaxUnitPrice is { } max && line.UnitPrice > max)
                 {
-                    return $"Giá trả của \"{line.ProductName}\" không được cao hơn giá nhập {Vnd.Format(max)}.";
+                    return $"Giá trả của \"{line.ProductName}\" không được cao hơn giá nhập {Vnd.Format(max)}"
+                        + (line.IsPack ? $" / {line.PackName}." : ".");
                 }
             }
 
@@ -342,8 +427,23 @@ public sealed class SupplierReturnSheet
             return new SupplierReturnScanResult(SupplierReturnScanOutcome.Empty, null, string.Empty);
         }
 
-        var product = _catalog.FirstOrDefault(p => string.Equals(p.Barcode, text, StringComparison.Ordinal))
-            ?? _catalog.FirstOrDefault(p => string.Equals(p.ProductCode, text, StringComparison.OrdinalIgnoreCase));
+        StockPack? pack = null;
+        var product = _catalog.FirstOrDefault(p => string.Equals(p.Barcode, text, StringComparison.Ordinal));
+        if (product is null)
+        {
+            // The barcode printed on the case (thùng / lốc) returns a whole case.
+            foreach (var candidate in _catalog)
+            {
+                if (candidate.PackUnits.FirstOrDefault(u => string.Equals(u.Barcode, text, StringComparison.Ordinal)) is { } match)
+                {
+                    product = candidate;
+                    pack = match;
+                    break;
+                }
+            }
+        }
+
+        product ??= _catalog.FirstOrDefault(p => string.Equals(p.ProductCode, text, StringComparison.OrdinalIgnoreCase));
         var line = product is null
             ? _lines.FirstOrDefault(l => string.Equals(l.Barcode, text, StringComparison.Ordinal)
                 || string.Equals(l.ProductCode, text, StringComparison.OrdinalIgnoreCase))
@@ -360,11 +460,16 @@ public sealed class SupplierReturnSheet
                 SupplierReturnScanOutcome.NotOnReceipt, null, $"\"{product!.ProductName}\" không có trong phiếu nhập {Receipt!.Code}.");
         }
 
-        return Add(line?.ProductId ?? product!.ProductId, quantity);
+        // A scan says which unit it is: the product's own barcode or code means the base unit, a case barcode the case.
+        return Add(line?.ProductId ?? product!.ProductId, quantity, pack?.Name ?? (product?.Unit ?? line!.BaseUnit));
     }
 
-    /// <summary>Adds <paramref name="quantity"/> of a product (free return: from stock; receipt: a receipt line).</summary>
-    public SupplierReturnScanResult Add(int productId, decimal quantity = 1)
+    /// <summary>
+    /// Adds <paramref name="quantity"/> of a product (free return: from stock; receipt: a receipt line).
+    /// <paramref name="unit"/> null keeps the line's unit; a unit name (base unit or pack) switches a line that has
+    /// nothing picked yet, and is refused on a line already picked in another unit.
+    /// </summary>
+    public SupplierReturnScanResult Add(int productId, decimal quantity = 1, string? unit = null)
     {
         var line = Find(productId);
         var existed = line is { IsSelected: true };
@@ -387,7 +492,8 @@ public sealed class SupplierReturnSheet
                 returnedBefore: 0,
                 maxQuantity: product.StockQuantity,
                 defaultUnitPrice: Money.Round(product.CostPrice),
-                maxUnitPrice: null);
+                maxUnitPrice: null,
+                packs: product.PackUnits);
             if (line.IsExhausted)
             {
                 return new SupplierReturnScanResult(
@@ -395,6 +501,31 @@ public sealed class SupplierReturnSheet
             }
 
             _lines.Add(line);
+        }
+
+        if (unit is not null)
+        {
+            var pack = ProductUnit.SameName(unit, line.BaseUnit) ? null : line.FindPack(unit);
+            if (pack is null && !ProductUnit.SameName(unit, line.BaseUnit))
+            {
+                return new SupplierReturnScanResult(
+                    SupplierReturnScanOutcome.NotFound, line, $"\"{line.ProductName}\" không có đơn vị \"{unit.Trim()}\".");
+            }
+
+            if (!ProductUnit.SameName(pack?.Name, line.PackName) || (pack?.Factor ?? 1) != line.UnitFactor)
+            {
+                if (line.IsSelected)
+                {
+                    return new SupplierReturnScanResult(
+                        SupplierReturnScanOutcome.UnitMismatch,
+                        line,
+                        $"\"{line.ProductName}\" đang trả theo {line.Unit} – không cộng {pack?.Name ?? line.BaseUnit} vào dòng này. "
+                        + "Nhập lại số lượng hoặc bấm Đổi đơn vị (Ctrl+U).");
+                }
+
+                line.SetUnit(pack);
+                line.UnitPrice = line.DefaultUnitPrice;
+            }
         }
 
         if (line.Quantity >= line.MaxQuantity)
@@ -405,15 +536,94 @@ public sealed class SupplierReturnSheet
                 line,
                 line.IsExhausted
                     ? $"\"{line.ProductName}\" không còn hàng để trả ({line.LimitText.ToLowerInvariant()})."
-                    : $"\"{line.ProductName}\" đã chọn tối đa {FormatQty(line.MaxQuantity)} {line.Unit}.");
+                    : line.MaxQuantity == 0
+                        ? $"\"{line.ProductName}\" chỉ còn {FormatQty(line.BaseMaxQuantity)} {line.BaseUnit} có thể trả – chưa đủ 1 {line.Unit}, hãy trả theo {line.BaseUnit} (Ctrl+U)."
+                        : $"\"{line.ProductName}\" đã chọn tối đa {FormatQty(line.MaxQuantity)} {line.Unit}.");
         }
 
         SetQuantity(productId, line.Quantity + quantity);
         return new SupplierReturnScanResult(
             existed ? SupplierReturnScanOutcome.Increased : SupplierReturnScanOutcome.Added,
             line,
-            $"{line.ProductName}: trả {FormatQty(line.Quantity)} {line.Unit} × {Vnd.Format(line.UnitPrice)}");
+            $"{line.ProductName}: trả {line.QuantityText} × {Vnd.Format(line.UnitPrice)}");
     }
+
+    /// <summary>
+    /// Returns the line in another unit (<paramref name="unit"/>: a pack name, or null / the base unit). The goods
+    /// picked stay the same where they fit: 48 lon become 2 thùng, 30 lon become 1 thùng (whole packs only, capped at
+    /// what is left), 2 thùng become 48 lon. A typed price keeps its price per base unit; a default price follows the
+    /// new unit. Also re-applies a pack resized on Sản phẩm (<see cref="SupplierReturnSheetLine.IsUnitStale"/>).
+    /// </summary>
+    public Result<SupplierReturnSheetLine> ChangeUnit(int productId, string? unit)
+    {
+        var line = LineOf(productId);
+        StockPack? pack = null;
+        if (!string.IsNullOrWhiteSpace(unit) && !ProductUnit.SameName(unit, line.BaseUnit))
+        {
+            pack = line.FindPack(unit);
+            if (pack is null)
+            {
+                return Error.Validation($"\"{line.ProductName}\" không có đơn vị \"{unit.Trim()}\".");
+            }
+        }
+
+        var factor = pack?.Factor ?? 1;
+        if (ProductUnit.SameName(pack?.Name, line.PackName) && factor == line.UnitFactor)
+        {
+            return line;
+        }
+
+        var baseQuantity = line.BaseQuantity;
+        var typedBasePrice = line.PriceChanged ? line.UnitPrice / line.UnitFactor : (decimal?)null;
+        line.SetUnit(pack);
+        var quantity = factor == 1 ? baseQuantity : Math.Floor(baseQuantity / factor);
+        line.Quantity = Math.Clamp(quantity, 0, line.MaxQuantity);
+        line.UnitPrice = line.DefaultUnitPrice;
+        if (typedBasePrice is { } basePrice)
+        {
+            var price = Money.Round(basePrice * factor);
+            line.UnitPrice = line.MaxUnitPrice is { } max ? Math.Min(price, max) : price;
+        }
+
+        OnChanged();
+        return line;
+    }
+
+    /// <summary>
+    /// Ctrl+U: base unit → next larger pack → … → back to the base unit. A stale pack is first re-applied with its new size.
+    /// </summary>
+    public Result<SupplierReturnSheetLine> NextUnit(int productId)
+    {
+        var line = LineOf(productId);
+        if (line.Packs.Count == 0)
+        {
+            return line.IsPack ? ChangeUnit(productId, null) : Error.Validation($"\"{line.ProductName}\" chưa có đơn vị quy đổi (thùng, lốc…).");
+        }
+
+        if (line.IsUnitStale)
+        {
+            if (line.FindPack(line.PackName) is { } resized)
+            {
+                // Same name, new size: re-read it without carrying the old factor's quantity over blindly.
+                var before = line.Quantity;
+                line.SetUnit(resized);
+                line.Quantity = Math.Clamp(before, 0, line.MaxQuantity);
+                line.UnitPrice = line.MaxUnitPrice is { } max ? Math.Min(line.DefaultUnitPrice, max) : line.DefaultUnitPrice;
+                OnChanged();
+                return line;
+            }
+
+            return ChangeUnit(productId, null);
+        }
+
+        var next = line.Packs.FirstOrDefault(p => p.Factor > line.UnitFactor);
+        return ChangeUnit(productId, next?.Name);
+    }
+
+    public static string StaleUnitMessage(SupplierReturnSheetLine line) =>
+        line.FindPack(line.PackName) is { } now
+            ? $"Đơn vị \"{line.PackName}\" của \"{line.ProductName}\" đã đổi từ {line.UnitFactor} thành {now.Factor} {line.BaseUnit} – bấm Đổi đơn vị (Ctrl+U) và kiểm tra lại số lượng, giá trả."
+            : $"\"{line.ProductName}\" không còn đơn vị \"{line.PackName}\" – bấm Đổi đơn vị (Ctrl+U) để trả theo {line.BaseUnit}.";
 
     /// <summary>Sets the quantity, rounded like stock quantities and clamped to 0…maximum returnable.</summary>
     public void SetQuantity(int productId, decimal quantity)
@@ -589,15 +799,22 @@ public sealed class SupplierReturnSheet
             var product = _catalog.FirstOrDefault(p => p.ProductId == line.ProductId);
             var (stock, returnedBefore, max, cost) = fresh(line, product);
             max = Math.Max(0, max);
-            var changed = stock != line.StockQuantity || returnedBefore != line.ReturnedBefore || max != line.MaxQuantity || cost != line.CostPrice;
+            var changed = stock != line.StockQuantity || returnedBefore != line.ReturnedBefore || max != line.BaseMaxQuantity || cost != line.CostPrice;
+            var wasStale = line.IsUnitStale;
+            if (product is not null)
+            {
+                line.Packs = product.PackUnits;
+            }
+
+            changed |= !wasStale && line.IsUnitStale;
             line.StockQuantity = stock;
             line.ReturnedBefore = returnedBefore;
-            line.MaxQuantity = max;
+            line.BaseMaxQuantity = max;
             if (receipt is null && cost != line.CostPrice)
             {
                 // Free return: the default price is the current cost; a typed price is kept.
                 var followsCost = !line.PriceChanged;
-                line.DefaultUnitPrice = Money.Round(cost);
+                line.BaseDefaultUnitPrice = Money.Round(cost);
                 if (followsCost)
                 {
                     line.UnitPrice = line.DefaultUnitPrice;
@@ -605,9 +822,9 @@ public sealed class SupplierReturnSheet
             }
 
             line.CostPrice = cost;
-            if (line.Quantity > max)
+            if (line.Quantity > line.MaxQuantity)
             {
-                line.Quantity = max;
+                line.Quantity = line.MaxQuantity;
                 lowered.Add(line);
             }
             else if (changed && line.IsSelected)
@@ -639,7 +856,8 @@ public sealed class SupplierReturnSheet
         return new CreateSupplierReturnRequest(
             SupplierId,
             SelectedLines
-                .Select(l => new SupplierReturnLineInput(l.ProductId, l.Quantity, l.PriceChanged ? l.UnitPrice : null))
+                .Select(l => new SupplierReturnLineInput(
+                    l.ProductId, l.Quantity, l.PriceChanged ? l.UnitPrice : null, l.PackName, l.IsPack ? l.UnitFactor : null))
                 .ToList(),
             Reason!,
             Receipt?.ReceiptId,

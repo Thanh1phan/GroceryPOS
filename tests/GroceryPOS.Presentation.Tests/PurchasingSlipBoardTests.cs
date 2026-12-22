@@ -222,4 +222,17 @@ public sealed class SupplierReturnDetailBoardTests
         Assert.Contains("1. SP01 · Sữa hộp: 4 hộp × 10.000 ₫ = 40.000 ₫", text);
         Assert.EndsWith("Giá trị hàng trả 50.000 ₫ · NCC hoàn 20.000 ₫ · Trừ công nợ 30.000 ₫", text);
     }
+
+    [Fact]
+    public void A_case_line_shows_the_pack_the_cans_and_the_cost_of_a_case()
+    {
+        var caseLine = new SupplierReturnLineDto(4, "BIA01", "Bia Tiger", "thùng", 2, 252_000, 504_000, 10_400, 499_200, UnitFactor: 24, BaseUnit: "lon");
+        var board = new SupplierReturnDetailBoard(Return(0, 504_000, lines: caseLine), Vn);
+
+        Assert.Equal("1 mặt hàng · SL 48", board.Stats[0].Note);
+        var row = Assert.Single(board.Rows);
+        Assert.Equal(("thùng (24 lon)", 2m, 249_600m), (row.Unit, row.Quantity, row.CostPrice));
+        Assert.Equal("+4.800 ₫", N(row.Difference));
+        Assert.Contains("1. BIA01 · Bia Tiger: 2 thùng (= 48 lon) × 252.000 ₫ = 504.000 ₫", N(board.ToText()));
+    }
 }

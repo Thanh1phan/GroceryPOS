@@ -79,7 +79,11 @@ public sealed record SupplierDebtLedgerDto(
     decimal ClosingBalance,
     IReadOnlyList<SupplierDebtEntry> Entries);
 
-/// <summary>A goods receipt line as shown on the supplier return screen.</summary>
+/// <summary>
+/// A goods receipt line as shown on the supplier return screen. Quantities and <see cref="LandedUnitCost"/> are in the
+/// product's base unit; <see cref="ReceivedUnit"/> / <see cref="ReceivedUnitFactor"/> / <see cref="ReceivedUnitCost"/>
+/// tell how it was received (2 thùng of 24 at 240.000 ₫), so a return in that pack is capped at its exact landed cost.
+/// </summary>
 public sealed record ReturnableReceiptLineDto(
     int ProductId,
     string ProductCode,
@@ -88,8 +92,17 @@ public sealed record ReturnableReceiptLineDto(
     decimal ReceivedQuantity,
     decimal ReturnedQuantity,
     decimal StockQuantity,
-    decimal LandedUnitCost)
+    decimal LandedUnitCost,
+    string? ReceivedUnit = null,
+    int ReceivedUnitFactor = 1,
+    decimal? ReceivedUnitCost = null)
 {
+    /// <summary>Most the supplier may credit for a unit holding <paramref name="factor"/> base units – as <c>GoodsReceiptLine.LandedCostOf</c>.</summary>
+    public decimal LandedCostOf(int factor) =>
+        factor == ReceivedUnitFactor && ReceivedUnitCost is { } exact
+            ? exact
+            : Math.Round(LandedUnitCost * factor, 0, MidpointRounding.AwayFromZero);
+
     public decimal RemainingQuantity => Math.Max(0, ReceivedQuantity - ReturnedQuantity);
 
     /// <summary>What can be returned now: limited by the receipt and by what is still in stock.</summary>
@@ -109,8 +122,13 @@ public sealed record ReturnableReceiptDto(
     public bool CanReturn => Lines.Any(l => l.MaxReturnable > 0);
 }
 
-/// <summary>One product to return; <see cref="UnitPrice"/> null = landed cost of the receipt line (or current cost).</summary>
-public sealed record SupplierReturnLineInput(int ProductId, decimal Quantity, decimal? UnitPrice = null);
+/// <summary>
+/// One product to return; <see cref="UnitPrice"/> null = landed cost of the receipt line (or current cost).
+/// <see cref="Quantity"/> and <see cref="UnitPrice"/> are in <see cref="Unit"/> (null = base unit, or a pack such as "thùng");
+/// <see cref="UnitFactor"/> is how many base units the screen believed the pack holds – the return is refused when the
+/// product's pack was resized meanwhile.
+/// </summary>
+public sealed record SupplierReturnLineInput(int ProductId, decimal Quantity, decimal? UnitPrice = null, string? Unit = null, int? UnitFactor = null);
 
 /// <summary>
 /// Return goods to a supplier. <paramref name="ExpectedSupplierDebt"/> is the debt the settlement was worked out
@@ -136,7 +154,19 @@ public sealed record SupplierReturnLineDto(
     decimal UnitPrice,
     decimal Amount,
     decimal CostPrice,
-    decimal CostValue);
+    decimal CostValue,
+    int UnitFactor = 1,
+    string? BaseUnit = null)
+{
+    /// <summary>True when returned in a conversion unit (thùng, lốc…).</summary>
+    public bool IsPack => UnitFactor > 1;
+
+    /// <summary>Quantity in the base unit (what left the stock).</summary>
+    public decimal BaseQuantity => Domain.Catalog.ProductUnit.ToBaseQuantity(Quantity, UnitFactor);
+
+    /// <summary>"thùng (24 lon)" for a pack, the unit itself otherwise.</summary>
+    public string UnitDisplay => IsPack ? $"{Unit} ({UnitFactor} {BaseUnit ?? "đv"})" : Unit;
+}
 
 public sealed record SupplierReturnDto(
     int Id,

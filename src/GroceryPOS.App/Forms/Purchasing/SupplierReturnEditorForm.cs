@@ -38,6 +38,8 @@ internal sealed class SupplierReturnEditorForm : BaseForm, ISupplierReturnEditor
     private readonly Label _lineInfo;
     private readonly ModernNumericBox _qty;
     private readonly ModernCurrencyBox _price;
+    private readonly ModernButton _changeUnit;
+    private readonly Label _priceCaption;
     private readonly ModernButton _applyLine;
     private readonly ModernButton _removeLine;
 
@@ -105,7 +107,7 @@ internal sealed class SupplierReturnEditorForm : BaseForm, ISupplierReturnEditor
         _grid = new ModernDataGrid { Dock = DockStyle.Fill, EmptyText = "Nhập số phiếu nhập, hoặc chọn nhà cung cấp rồi quét mã sản phẩm cần trả.", PageSize = 200, ShowPager = false };
         _grid.AddTextColumn(nameof(SupplierReturnSheetLine.ProductCode), "Mã SP", width: 90);
         _grid.AddTextColumn(nameof(SupplierReturnSheetLine.ProductName), "Tên sản phẩm");
-        _grid.AddTextColumn(nameof(SupplierReturnSheetLine.Unit), "ĐVT", width: 55);
+        _grid.AddTextColumn(nameof(SupplierReturnSheetLine.UnitDisplay), "ĐVT trả", width: 110);
         _grid.AddNumberColumn(nameof(SupplierReturnSheetLine.ReceivedQuantity), "SL nhập", width: 80, decimals: 3);
         _grid.AddNumberColumn(nameof(SupplierReturnSheetLine.ReturnedBefore), "Đã trả", width: 75, decimals: 3);
         _grid.AddNumberColumn(nameof(SupplierReturnSheetLine.StockQuantity), "Tồn", width: 75, decimals: 3);
@@ -148,22 +150,25 @@ internal sealed class SupplierReturnEditorForm : BaseForm, ISupplierReturnEditor
 
         // ---- Right: line editor -------------------------------------------------------------------------
         _lineTitle = new Label { Dock = DockStyle.Top, Height = 44, Font = new Font(Font.FontFamily, 10, FontStyle.Bold), Text = SupplierReturnEditorPresenter.LineTitle(null) };
-        _lineInfo = new Label { Dock = DockStyle.Top, Height = 60, ForeColor = SystemColors.GrayText };
+        _lineInfo = new Label { Dock = DockStyle.Top, Height = 84, ForeColor = SystemColors.GrayText };
         _qty = new ModernNumericBox { Dock = DockStyle.Top, DecimalPlaces = 3, Minimum = 0, Maximum = 1_000_000, Enabled = false };
         _price = new ModernCurrencyBox { Dock = DockStyle.Top, Minimum = 0, Maximum = 1_000_000_000, Enabled = false };
         _qty.EnterPressed += (_, _) => _presenter.ApplyLine(nextToPrice: true);
         _price.EnterPressed += (_, _) => _presenter.ApplyLine(nextToPrice: false);
         _applyLine = new ModernButton { Text = "Ghi dòng (Enter)", Variant = ButtonVariant.Primary, IconGlyph = Glyphs.Accept, Width = 260, Height = 38, Margin = new Padding(0, 0, 0, 6), Enabled = false };
         _applyLine.Click += (_, _) => _presenter.ApplyLine(nextToPrice: false);
+        _changeUnit = new ModernButton { Text = "Đổi đơn vị (Ctrl+U)", Variant = ButtonVariant.Secondary, IconGlyph = Glyphs.Refresh, Width = 260, Height = 38, Margin = new Padding(0, 0, 0, 6), Enabled = false };
+        _changeUnit.Click += (_, _) => _presenter.ChangeUnitSelected();
         _removeLine = new ModernButton { Text = "Bỏ dòng (Del)", Variant = ButtonVariant.Ghost, IconGlyph = Glyphs.Delete, Width = 260, Height = 38, Enabled = false };
         _removeLine.Click += (_, _) => _presenter.RemoveSelected();
-        var lineButtons = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 96, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
-        lineButtons.Controls.AddRange([_applyLine, _removeLine]);
+        var lineButtons = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 140, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
+        lineButtons.Controls.AddRange([_applyLine, _changeUnit, _removeLine]);
 
         var side = new Panel { Dock = DockStyle.Right, Width = 280, Padding = new Padding(16, 0, 0, 0) };
         side.Controls.Add(lineButtons);
         side.Controls.Add(_price);
-        side.Controls.Add(Caption("Giá trả / đơn vị"));
+        _priceCaption = Caption(SupplierReturnEditorPresenter.PriceCaption(null));
+        side.Controls.Add(_priceCaption);
         side.Controls.Add(_qty);
         side.Controls.Add(Caption("Số lượng trả"));
         side.Controls.Add(_lineInfo);
@@ -314,6 +319,9 @@ internal sealed class SupplierReturnEditorForm : BaseForm, ISupplierReturnEditor
             case Keys.F9:
                 _ = _presenter.SubmitAsync();
                 return true;
+            case Keys.Control | Keys.U:
+                _presenter.ChangeUnitSelected();
+                return true;
         }
 
         return base.ProcessCmdKey(ref msg, keyData);
@@ -333,6 +341,8 @@ internal sealed class SupplierReturnEditorForm : BaseForm, ISupplierReturnEditor
         var line = SelectedLine;
         _qty.Enabled = _price.Enabled = _applyLine.Enabled = SupplierReturnEditorPresenter.CanEditLine(line);
         _removeLine.Enabled = line is not null;
+        _changeUnit.Enabled = SupplierReturnEditorPresenter.CanChangeUnit(line);
+        _priceCaption.Text = SupplierReturnEditorPresenter.PriceCaption(line);
         _qty.ClearValidation();
         _price.ClearValidation();
         _lineTitle.Text = SupplierReturnEditorPresenter.LineTitle(line);

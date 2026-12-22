@@ -141,11 +141,36 @@ public sealed class SupplierReturnEditorPresenter : Presenter<ISupplierReturnEdi
     public static string LineTitle(SupplierReturnSheetLine? line) =>
         line is null ? "Chọn một dòng để sửa" : $"{line.ProductCode} – {line.ProductName}";
 
-    public static string LineInfo(SupplierReturnSheetLine? line) => line is null
-        ? string.Empty
-        : $"Trả được tối đa {SupplierReturnSheet.FormatQty(line.MaxQuantity)} {line.Unit} · tồn {SupplierReturnSheet.FormatQty(line.StockQuantity)}\n"
-          + (line.MaxUnitPrice is { } max ? $"Giá nhập thực tế {Vnd.Format(max)} (giá trả tối đa)\n" : string.Empty)
-          + $"Giá vốn hiện tại {Vnd.Format(line.CostPrice)}";
+    public static string LineInfo(SupplierReturnSheetLine? line)
+    {
+        if (line is null)
+        {
+            return string.Empty;
+        }
+
+        var max = line.IsPack
+            ? $"Trả được tối đa {SupplierReturnSheet.FormatQty(line.MaxQuantity)} {line.PackName} ({SupplierReturnSheet.FormatQty(line.BaseMaxQuantity)} {line.BaseUnit})"
+            : $"Trả được tối đa {SupplierReturnSheet.FormatQty(line.MaxQuantity)} {line.Unit}";
+        var per = line.IsPack ? $" / {line.PackName}" : string.Empty;
+        return $"{max} · tồn {SupplierReturnSheet.FormatQty(line.StockQuantity)} {line.BaseUnit}\n"
+            + (line.MaxUnitPrice is { } cap ? $"Giá nhập thực tế {Vnd.Format(cap)}{per} (giá trả tối đa)\n" : string.Empty)
+            + $"Giá vốn hiện tại {Vnd.Format(line.CostPrice)} / {line.BaseUnit}"
+            + (line.Packs.Count > 0 ? $"\nTrả theo: {PackChoices(line)} (Ctrl+U để đổi)" : string.Empty);
+    }
+
+    /// <summary>"lon · lốc 6 · thùng 24" – the units a line can go back in.</summary>
+    public static string PackChoices(SupplierReturnSheetLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return string.Join(" · ", new[] { line.BaseUnit }.Concat(line.Packs.Select(p => $"{p.Name} {p.Factor}")));
+    }
+
+    /// <summary>Title of the return price box: "Giá trả / thùng" for a pack.</summary>
+    public static string PriceCaption(SupplierReturnSheetLine? line) =>
+        line is { IsPack: true } ? $"Giá trả / {line.PackName}" : "Giá trả";
+
+    /// <summary>Đổi đơn vị (Ctrl+U) is offered: the line has packs or is still in a pack.</summary>
+    public static bool CanChangeUnit(SupplierReturnSheetLine? line) => line is { IsExhausted: false } && (line.Packs.Count > 0 || line.IsPack);
 
     /// <summary>The line editor boxes are enabled (something can still be returned from the line).</summary>
     public static bool CanEditLine(SupplierReturnSheetLine? line) => line is { IsExhausted: false };
@@ -163,7 +188,9 @@ public sealed class SupplierReturnEditorPresenter : Presenter<ISupplierReturnEdi
         {
             nameof(SupplierReturnSheetLine.Quantity) or nameof(SupplierReturnSheetLine.Amount) when line.IsSelected => Tone.Info,
             nameof(SupplierReturnSheetLine.UnitPrice) when line.IsSelected && line.UnitPrice < line.CostPrice => Tone.Warning,
-            nameof(SupplierReturnSheetLine.LimitText) => Tone.Warning,
+            nameof(SupplierReturnSheetLine.LimitText) => line.IsUnitStale ? Tone.Danger : Tone.Warning,
+            nameof(SupplierReturnSheetLine.UnitDisplay) when line.IsUnitStale => Tone.Danger,
+            nameof(SupplierReturnSheetLine.UnitDisplay) when line.IsPack => Tone.Info,
             _ => Tone.Normal,
         };
     }
@@ -277,7 +304,7 @@ public sealed class SupplierReturnEditorPresenter : Presenter<ISupplierReturnEdi
         UseSheet(SupplierReturnSheet.FromReceipt(result.Value, _catalog));
         View.ShowMessage(
             result.Value.CanReturn
-                ? "Chọn số lượng trả: quét mã, Space = trả hết dòng, F7 = trả hết theo phiếu. Giá trả mặc định là giá nhập thực tế của phiếu."
+                ? "Chọn số lượng trả: quét mã (mã thùng = trả cả thùng), Space = trả hết dòng, F7 = trả hết theo phiếu, Ctrl+U = đổi đơn vị. Giá trả mặc định là giá nhập thực tế của phiếu."
                 : "Phiếu nhập này không còn hàng nào có thể trả.",
             result.Value.CanReturn ? Tone.Muted : Tone.Danger);
         View.FocusGrid();
@@ -328,7 +355,7 @@ public sealed class SupplierReturnEditorPresenter : Presenter<ISupplierReturnEdi
         View.ShowReceiptError(null);
         UseSheet(SupplierReturnSheet.ForSupplier(supplier.Id, supplier.Name, supplier.DebtBalance, _catalog));
         View.ShowMessage(
-            "Trả không theo phiếu nhập: quét mã sản phẩm cần trả. Giá trả mặc định là giá vốn hiện tại."
+            "Trả không theo phiếu nhập: quét mã sản phẩm cần trả (mã thùng = trả cả thùng, Ctrl+U = đổi đơn vị). Giá trả mặc định là giá vốn hiện tại."
             + (supplier.DebtBalance != listed.DebtBalance ? $" Công nợ đã cập nhật: {Vnd.Format(supplier.DebtBalance)}." : string.Empty),
             Tone.Muted);
         View.FocusScan(clear: true);
@@ -407,6 +434,39 @@ public sealed class SupplierReturnEditorPresenter : Presenter<ISupplierReturnEdi
             sheet.ToggleLine(line.ProductId);
             View.RenderLines(line);
         }
+    }
+
+    /// <summary>
+    /// Đổi đơn vị (Ctrl+U): the selected line goes back by the next unit (lon → lốc → thùng → lon); the goods picked
+    /// stay the same where whole packs allow, and the message says what the line now holds.
+    /// </summary>
+    public void ChangeUnitSelected()
+    {
+        if (Sheet is not { } sheet || View.SelectedLine is not { } line)
+        {
+            View.ShowMessage(Sheet is null ? NoSheetMessage : "Chọn một dòng để đổi đơn vị.", Tone.Danger);
+            return;
+        }
+
+        var before = line.BaseQuantity;
+        var result = sheet.NextUnit(line.ProductId);
+        if (result.IsFailure)
+        {
+            View.Beep();
+            View.ShowMessage(result.Error.Message, Tone.Danger);
+            return;
+        }
+
+        var changed = result.Value;
+        var text = $"{changed.ProductName}: trả theo {changed.UnitDisplay}"
+            + (changed.IsSelected ? $" – {changed.QuantityText} × {Vnd.Format(changed.UnitPrice)}" : string.Empty)
+            + (changed.BaseQuantity < before
+                ? $". Chỉ trả nguyên {changed.PackName}: {SupplierReturnSheet.FormatQty(before - changed.BaseQuantity)} {changed.BaseUnit} lẻ không còn trong phiếu"
+                : string.Empty)
+            + ".";
+        View.ShowMessage(text, changed.BaseQuantity < before ? Tone.Warning : Tone.Muted);
+        View.RenderLines(changed);
+        View.FocusLineEditor();
     }
 
     /// <summary>+ / − on a row.</summary>

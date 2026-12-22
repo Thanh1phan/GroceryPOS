@@ -85,6 +85,8 @@ internal sealed class SupplierReturnLineConfiguration : IEntityTypeConfiguration
         builder.Property(l => l.ProductCode).HasMaxLength(CodeLength).IsRequired();
         builder.Property(l => l.ProductName).HasMaxLength(NameLength).IsRequired();
         builder.Property(l => l.Unit).HasMaxLength(20).IsRequired();
+        builder.Property(l => l.UnitFactor).HasDefaultValue(1); // returns from before returning by the case
+        builder.Property(l => l.BaseUnit).HasMaxLength(20);
         builder.References<SupplierReturnLine, Product>(l => l.ProductId);
     }
 }

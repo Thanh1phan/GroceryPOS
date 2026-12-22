@@ -1025,6 +1025,10 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("BaseUnit")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<decimal>("CostPrice")
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)");
@@ -1053,6 +1057,11 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("UnitFactor")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.Property<decimal>("UnitPrice")
                         .HasPrecision(18, 3)

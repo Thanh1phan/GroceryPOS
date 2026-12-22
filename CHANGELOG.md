@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-22
+- **Trả hàng NCC by the thùng / lốc**: on the supplier return editor, goods received by the case are offered back by the case ("thùng (24 lon)") at the exact landed cost of a case from the receipt; scanning the barcode on the case returns a case, **Ctrl+U** / "Đổi đơn vị" switches the line lon → lốc → thùng. The goods picked stay the same where whole packs allow (30 lon → 5 lốc → 1 thùng, with a note that the 6 loose cans dropped out), and a typed price keeps its price per can.
+- **Limits and stock stay in cans**: what is left to return on a receipt, the stock check and the cost leaving stock are counted in the base unit; earlier returns by the case now count as 24 cans returned, not 1. Fewer cans left than a case are offered in cans ("Chưa đủ 1 thùng"), and a can scanned onto a line returned by the case is refused with a hint.
+- **Safe against pack changes**: each return line keeps the unit and factor (migration `AddSupplierReturnUnits`, SQLite + SQL Server; old returns count as base unit). If the thùng is resized on Sản phẩm meanwhile, the editor shows "Đổi quy cách" and blocks posting until Ctrl+U re-reads it, and the service refuses a request made for the old size.
+- Chi tiết phiếu trả hàng NCC and its text copy show "2 thùng (= 48 lon)" with the cost of a case next to the price of a case.
+- 19 new tests (Domain 195, Application 618, Infrastructure 68, UI.Controls 465, Presentation 690 – all passing).
+
 ## 2026-12-21
 - **Nhập hàng by the thùng / lốc**: on the goods receipt editor, scanning the barcode printed on the case adds a case (`2*mã thùng` = 2 cases) at 24 × the current cost; **Ctrl+U** / "Đổi đơn vị" switches the selected line lon → lốc → thùng, keeping the quantity typed and the cost per can. The ĐVT column shows "thùng (24 lon)", the price box says "Giá nhập / thùng", and the side panel lists the packs a product can be received in.
 - **Stock and cost stay in the base unit**: 2 thùng put 48 lon into stock, the landed cost per can (after line and receipt discounts) enters the moving average, the cost-jump warning and margin compare per can, and a new shelf price on a case line is the price of one can. Scanning a can onto a line received by the case is refused with a hint instead of mixing units.
