@@ -33,11 +33,20 @@ public interface IGoodsReceiptService
 
     /// <summary>Low-stock products with a suggested quantity, to pre-fill a new receipt. Requires <c>purchases.manage</c>.</summary>
     Task<Result<IReadOnlyList<ReorderSuggestion>>> SuggestReorderAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The last price per product and unit on the supplier's completed receipts of the past
+    /// <see cref="GoodsReceiptService.PriceMemoryDays"/> days (newest first). Requires <c>purchases.manage</c>.
+    /// </summary>
+    Task<Result<IReadOnlyList<SupplierPrice>>> GetSupplierPricesAsync(int supplierId, CancellationToken cancellationToken = default);
 }
 
 public sealed class GoodsReceiptService : IGoodsReceiptService
 {
     public const string CodePrefix = "PN";
+
+    /// <summary>Prices older than this are not offered any more: a supplier's list a year ago says little about today.</summary>
+    public const int PriceMemoryDays = 365;
 
     private readonly IGoodsReceiptRepository _receipts;
     private readonly ISupplierRepository _suppliers;
@@ -349,6 +358,52 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             .ThenBy(s => s.ProductName, StringComparer.Create(Vnd.Culture, ignoreCase: true))
             .ToList();
         return Result.Success(items);
+    }
+
+    public async Task<Result<IReadOnlyList<SupplierPrice>>> GetSupplierPricesAsync(int supplierId, CancellationToken cancellationToken = default)
+    {
+        if (Authorize() is { } denied)
+        {
+            return denied;
+        }
+
+        if (supplierId <= 0)
+        {
+            return Result.Success<IReadOnlyList<SupplierPrice>>([]);
+        }
+
+        var since = _clock.GetUtcNow().AddDays(-PriceMemoryDays);
+        var receipts = await _receipts.SearchAsync(
+            new GoodsReceiptFilter(From: since, SupplierId: supplierId, Status: GoodsReceiptStatus.Completed), cancellationToken);
+        return Result.Success(LatestPrices(receipts));
+    }
+
+    /// <summary>
+    /// The newest price per product, unit name (case ignored) and pack size, newest receipt first. Lines with a zero
+    /// price (free goods, hàng tặng) say nothing about the price and are skipped.
+    /// </summary>
+    public static IReadOnlyList<SupplierPrice> LatestPrices(IEnumerable<GoodsReceipt> receipts)
+    {
+        ArgumentNullException.ThrowIfNull(receipts);
+        var seen = new HashSet<(int, string, int)>();
+        var prices = new List<SupplierPrice>();
+        foreach (var receipt in receipts
+            .Where(r => r.Status == GoodsReceiptStatus.Completed)
+            .OrderByDescending(r => r.CompletedAt ?? r.ReceiptDate)
+            .ThenByDescending(r => r.Id))
+        {
+            foreach (var line in receipt.Lines.Where(l => l.UnitCost > 0))
+            {
+                var key = (line.ProductId, line.Unit.Trim().ToLower(Vnd.Culture), line.UnitFactor);
+                if (seen.Add(key))
+                {
+                    prices.Add(new SupplierPrice(
+                        line.ProductId, line.Unit, line.UnitFactor, line.UnitCost, receipt.Code, receipt.CompletedAt ?? receipt.ReceiptDate));
+                }
+            }
+        }
+
+        return prices;
     }
 
     /// <summary>Refill to twice the minimum level (or at least back to zero), in whole units.</summary>

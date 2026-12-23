@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-23
+- **Giá NCC lần trước on Nhập hàng**: choosing the supplier on the goods receipt editor fills each line with what that supplier charged last time for the product *in that unit* – a thùng starts at the last thùng price (235.000 ₫), not 24 × the can price; products the supplier has not delivered in the past year keep the current cost. The status line says how many lines were filled.
+- **Per unit, safely**: Ctrl+U to a unit with its own last price takes that price; otherwise the price per can is kept. A price paid for a thùng of another size is not offered, a free line (0 ₫, hàng tặng) does not count as a price, and switching supplier drops the old supplier's prices (a late answer for it is ignored).
+- **Typed prices win**: a price the user typed, and every line of a saved draft, is never replaced; the new **Lần trước** column and the side panel ("NCC lần trước: 235.000 ₫ / thùng (PN261210-0003) · giá này +4,8%") show the comparison, a dearer price in amber, cheaper in blue. F4 suggestions use the supplier's last can price too.
+- `IGoodsReceiptService.GetSupplierPricesAsync` (`purchases.manage`) reads the newest completed price per product, unit and pack size; no migration needed.
+- 14 new tests (Domain 195, Application 629, Infrastructure 68, UI.Controls 465, Presentation 693 – all passing).
+
 ## 2026-12-22
 - **Trả hàng NCC by the thùng / lốc**: on the supplier return editor, goods received by the case are offered back by the case ("thùng (24 lon)") at the exact landed cost of a case from the receipt; scanning the barcode on the case returns a case, **Ctrl+U** / "Đổi đơn vị" switches the line lon → lốc → thùng. The goods picked stay the same where whole packs allow (30 lon → 5 lốc → 1 thùng, with a note that the 6 loose cans dropped out), and a typed price keeps its price per can.
 - **Limits and stock stay in cans**: what is left to return on a receipt, the stock check and the cost leaving stock are counted in the base unit; earlier returns by the case now count as 24 cans returned, not 1. Fewer cans left than a case are offered in cans ("Chưa đủ 1 thùng"), and a can scanned onto a line returned by the case is refused with a hint.

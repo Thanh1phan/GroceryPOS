@@ -30,6 +30,22 @@ public enum GoodsReceiptScanOutcome
     UnitMismatch = 5,
 }
 
+/// <summary>Where the price of a goods receipt line came from.</summary>
+public enum GoodsReceiptPriceSource
+{
+    /// <summary>The current cost price (× the pack factor): the supplier has no recent price for this unit.</summary>
+    CurrentCost = 0,
+
+    /// <summary>What the chosen supplier charged for this product in this unit last time.</summary>
+    LastPurchase = 1,
+
+    /// <summary>Worked out from the price of another unit when the line switched unit (Ctrl+U).</summary>
+    Converted = 2,
+
+    /// <summary>Typed by the user, or a saved draft: never replaced automatically.</summary>
+    Typed = 3,
+}
+
 public sealed record GoodsReceiptScanResult(GoodsReceiptScanOutcome Outcome, GoodsReceiptDraftLine? Line, string Message);
 
 /// <summary>
@@ -49,6 +65,23 @@ public sealed class GoodsReceiptDraftLine
         PackName = pack?.Name;
         UnitFactor = pack?.Factor ?? 1;
     }
+
+    /// <summary>Where <see cref="UnitCost"/> came from; only a price the user did not type follows a supplier change.</summary>
+    public GoodsReceiptPriceSource PriceSource { get; internal set; }
+
+    /// <summary>What the receipt's supplier charged for this product in the line's unit last time; null when unknown.</summary>
+    public SupplierPrice? LastPurchase { get; internal set; }
+
+    /// <summary>
+    /// How far <see cref="UnitCost"/> is from the supplier's last price for this unit, in percent (+ dearer); null when
+    /// there is no last price.
+    /// </summary>
+    /// <summary>The supplier's last price for this unit (grid column); null when unknown.</summary>
+    public decimal? LastPurchaseCost => LastPurchase?.UnitCost;
+
+    public decimal? LastPurchaseChangePercent => LastPurchase is { UnitCost: > 0 } last
+        ? Math.Round((UnitCost - last.UnitCost) * 100 / last.UnitCost, 1, MidpointRounding.AwayFromZero)
+        : null;
 
     /// <summary>The product as last read (replaced by <see cref="GoodsReceiptDraft.RefreshCatalog"/>).</summary>
     public StockItem Product { get; internal set; }
@@ -185,6 +218,7 @@ public sealed class GoodsReceiptDraft
     private Dictionary<int, StockItem> _byId;
     private readonly List<GoodsReceiptDraftLine> _lines = [];
     private decimal _paidAmount;
+    private IReadOnlyList<SupplierPrice> _supplierPrices = [];
 
     public GoodsReceiptDraft(IEnumerable<StockItem> catalog, bool canChangePrices)
     {
@@ -302,6 +336,7 @@ public sealed class GoodsReceiptDraft
                 ?? new StockItem(l.ProductId, l.ProductCode, null, l.ProductName, 0, string.Empty, l.Unit, 0, 0, l.UnitCost, 0, IsActive: false);
             draft._lines.Add(new GoodsReceiptDraftLine(product, l.Quantity, l.UnitCost)
             {
+                PriceSource = GoodsReceiptPriceSource.Typed,
                 DiscountAmount = l.DiscountAmount,
                 NewSellPrice = l.NewSellPrice,
                 PackName = l.IsPack ? l.Unit : null,
@@ -317,13 +352,108 @@ public sealed class GoodsReceiptDraft
 
     public GoodsReceiptDraftLine? Find(int productId) => _lines.FirstOrDefault(l => l.ProductId == productId);
 
+    /// <summary>
+    /// Changes the supplier. The previous supplier's prices are forgotten: lines whose price the user did not type go
+    /// back to the current cost until <see cref="SetSupplierPrices"/> brings the new supplier's prices.
+    /// </summary>
     public void SetSupplier(int? supplierId)
     {
-        if (supplierId != SupplierId)
+        var id = supplierId is > 0 ? supplierId : null;
+        if (id != SupplierId)
         {
-            SupplierId = supplierId is > 0 ? supplierId : null;
+            SupplierId = id;
+            _supplierPrices = [];
+            Reprice();
             OnChanged();
         }
+    }
+
+    /// <summary>The supplier's last prices the editor knows (empty until loaded).</summary>
+    public IReadOnlyList<SupplierPrice> SupplierPrices => _supplierPrices;
+
+    /// <summary>
+    /// Takes the last prices of <paramref name="supplierId"/> (ignored when the user switched to another supplier
+    /// meanwhile) and pre-fills them on every line whose price was not typed – by unit: the price of a thùng is the
+    /// price last paid for a thùng of the same size, never a can price × 24. Returns how many line prices changed.
+    /// </summary>
+    public int SetSupplierPrices(int supplierId, IEnumerable<SupplierPrice> prices)
+    {
+        ArgumentNullException.ThrowIfNull(prices);
+        if (supplierId != SupplierId)
+        {
+            return 0;
+        }
+
+        _supplierPrices = prices.ToList();
+        var changed = Reprice();
+        if (changed > 0)
+        {
+            OnChanged();
+        }
+        else
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        return changed;
+    }
+
+    /// <summary>The supplier's last price for <paramref name="product"/> in <paramref name="pack"/> (null = base unit) at its current size.</summary>
+    public SupplierPrice? LastPriceFor(StockItem product, StockPack? pack)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        var factor = pack?.Factor ?? 1;
+        return _supplierPrices.FirstOrDefault(p =>
+            p.ProductId == product.ProductId
+            && p.UnitFactor == factor
+            && (factor == 1 || ProductUnit.SameName(p.Unit, pack!.Name)));
+    }
+
+    /// <summary>The price a new line starts at: the supplier's last price for that unit, otherwise the current cost × factor.</summary>
+    private (decimal Cost, GoodsReceiptPriceSource Source, SupplierPrice? Last) DefaultPrice(StockItem product, StockPack? pack)
+    {
+        var last = LastPriceFor(product, pack);
+        return last is not null
+            ? (Money.Round(last.UnitCost), GoodsReceiptPriceSource.LastPurchase, last)
+            : (Money.Round(Math.Max(0, product.CostPrice) * (pack?.Factor ?? 1)), GoodsReceiptPriceSource.CurrentCost, null);
+    }
+
+    /// <summary>Re-reads the last price of every line; lines priced automatically take the default price. Returns how many prices changed.</summary>
+    private int Reprice()
+    {
+        var changed = 0;
+        foreach (var line in _lines)
+        {
+            var pack = line.IsPack ? line.Product.FindPack(line.PackName) : null;
+            var stale = line.IsUnitStale;
+            line.LastPurchase = stale ? null : LastPriceFor(line.Product, pack);
+            if (line.PriceSource == GoodsReceiptPriceSource.Typed || stale)
+            {
+                continue;
+            }
+
+            var (cost, source, _) = DefaultPrice(line.Product, pack);
+            if (line.PriceSource == GoodsReceiptPriceSource.Converted && source == GoodsReceiptPriceSource.CurrentCost)
+            {
+                // Converted from a price of another unit: keep it unless this unit now has a price of its own.
+                continue;
+            }
+
+            if (cost != line.UnitCost)
+            {
+                line.UnitCost = cost;
+                if (line.DiscountAmount > line.GrossAmount)
+                {
+                    line.DiscountAmount = 0;
+                }
+
+                changed++;
+            }
+
+            line.PriceSource = source;
+        }
+
+        return changed;
     }
 
     public void SetReference(string? supplierInvoiceNo, string? note)
@@ -385,7 +515,8 @@ public sealed class GoodsReceiptDraft
             return Error.Validation($"Số lượng nhập của \"{product.ProductName}\" không hợp lệ.");
         }
 
-        var line = new GoodsReceiptDraftLine(product, rounded, Money.Round(Math.Max(0, product.CostPrice) * (pack?.Factor ?? 1)), pack);
+        var (cost, source, last) = DefaultPrice(product, pack);
+        var line = new GoodsReceiptDraftLine(product, rounded, cost, pack) { PriceSource = source, LastPurchase = last };
         _lines.Add(line);
         OnChanged();
         return line;
@@ -448,7 +579,10 @@ public sealed class GoodsReceiptDraft
             $"{line.ProductName}: SL {FormatQty(line.Quantity)} {line.Unit}{inBase} × {Vnd.Format(line.UnitCost)}");
     }
 
-    /// <summary>Adds reorder suggestions not on the receipt yet (quantity and last cost pre-filled); returns how many were added.</summary>
+    /// <summary>
+    /// Adds reorder suggestions not on the receipt yet (quantity pre-filled; price as <see cref="Add"/>: the supplier's
+    /// last price per unit, otherwise the cost); returns how many were added.
+    /// </summary>
     public int AddSuggestions(IEnumerable<ReorderSuggestion> suggestions)
     {
         ArgumentNullException.ThrowIfNull(suggestions);
@@ -461,7 +595,13 @@ public sealed class GoodsReceiptDraft
                 continue;
             }
 
-            _lines.Add(new GoodsReceiptDraftLine(product, RoundQty(s.SuggestedQuantity), Money.Round(Math.Max(0, s.LastCostPrice))));
+            var last = LastPriceFor(product, null);
+            var cost = last is not null ? Money.Round(last.UnitCost) : Money.Round(Math.Max(0, s.LastCostPrice));
+            _lines.Add(new GoodsReceiptDraftLine(product, RoundQty(s.SuggestedQuantity), cost)
+            {
+                PriceSource = last is not null ? GoodsReceiptPriceSource.LastPurchase : GoodsReceiptPriceSource.CurrentCost,
+                LastPurchase = last,
+            });
             added++;
         }
 
@@ -521,6 +661,11 @@ public sealed class GoodsReceiptDraft
             return PurchasingErrors.PriceChangeNotAllowed;
         }
 
+        if (cost != line.UnitCost)
+        {
+            line.PriceSource = GoodsReceiptPriceSource.Typed;
+        }
+
         line.Quantity = qty;
         line.UnitCost = cost;
         line.DiscountAmount = discount;
@@ -554,11 +699,33 @@ public sealed class GoodsReceiptDraft
             return line;
         }
 
-        var cost = Money.Round(line.UnitCost * factor / line.UnitFactor);
+        // A typed price keeps its price per base unit; otherwise the supplier's last price for the new unit wins.
+        var converted = Money.Round(line.UnitCost * factor / line.UnitFactor);
+        var last = LastPriceFor(line.Product, pack);
+        decimal cost;
+        GoodsReceiptPriceSource source;
+        if (line.PriceSource == GoodsReceiptPriceSource.Typed)
+        {
+            (cost, source) = (converted, GoodsReceiptPriceSource.Typed);
+        }
+        else if (last is not null)
+        {
+            (cost, source) = (Money.Round(last.UnitCost), GoodsReceiptPriceSource.LastPurchase);
+        }
+        else if (line.PriceSource == GoodsReceiptPriceSource.CurrentCost)
+        {
+            (cost, source) = (Money.Round(Math.Max(0, line.Product.CostPrice) * factor), GoodsReceiptPriceSource.CurrentCost);
+        }
+        else
+        {
+            (cost, source) = (converted, GoodsReceiptPriceSource.Converted);
+        }
 
         line.PackName = pack?.Name;
         line.UnitFactor = factor;
         line.UnitCost = cost;
+        line.PriceSource = source;
+        line.LastPurchase = last;
         if (line.DiscountAmount > line.GrossAmount)
         {
             line.DiscountAmount = 0;
@@ -685,6 +852,11 @@ public sealed class GoodsReceiptDraft
 
         _catalog = catalog;
         _byId = byId;
+        foreach (var line in _lines)
+        {
+            line.LastPurchase = line.IsUnitStale ? null : LastPriceFor(line.Product, line.IsPack ? line.Product.FindPack(line.PackName) : null);
+        }
+
         Allocate();
         Changed?.Invoke(this, EventArgs.Empty);
         return new GoodsReceiptCatalogRefresh(priced, stocked, stopped, resized);

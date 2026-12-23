@@ -16,6 +16,10 @@ internal sealed class FakeGoodsReceiptService : IGoodsReceiptService
     public Error? FailDraftsWith { get; set; }
     public Error? FailCancelWith { get; set; }
     public Error? FailSuggestWith { get; set; }
+    public Error? FailPricesWith { get; set; }
+
+    /// <summary>Last prices per supplier id (<see cref="GetSupplierPricesAsync"/>).</summary>
+    public Dictionary<int, List<SupplierPrice>> Prices { get; } = new();
 
     /// <summary>Awaited inside a period search when set (to overlap two loads).</summary>
     public Func<Task>? BeforeSearchReturns { get; set; }
@@ -80,5 +84,13 @@ internal sealed class FakeGoodsReceiptService : IGoodsReceiptService
         return Task.FromResult(FailSuggestWith is { } e
             ? Result.Failure<IReadOnlyList<ReorderSuggestion>>(e)
             : Result.Success<IReadOnlyList<ReorderSuggestion>>(Suggestions.ToList()));
+    }
+
+    public Task<Result<IReadOnlyList<SupplierPrice>>> GetSupplierPricesAsync(int supplierId, CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"prices:{supplierId}");
+        return Task.FromResult(FailPricesWith is { } e
+            ? Result.Failure<IReadOnlyList<SupplierPrice>>(e)
+            : Result.Success<IReadOnlyList<SupplierPrice>>(Prices.GetValueOrDefault(supplierId)?.ToList() ?? []));
     }
 }

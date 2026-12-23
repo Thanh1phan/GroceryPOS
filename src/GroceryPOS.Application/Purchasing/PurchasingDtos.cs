@@ -129,3 +129,20 @@ public sealed record ReorderSuggestion(
 {
     public decimal EstimatedAmount => Math.Round(SuggestedQuantity * LastCostPrice, 0, MidpointRounding.AwayFromZero);
 }
+
+/// <summary>
+/// What a supplier last charged for a product in one unit (<see cref="Unit"/> as written on the receipt line, holding
+/// <see cref="UnitFactor"/> base units): the price before discounts on the newest completed receipt. The goods receipt
+/// editor pre-fills it instead of the current cost, so a case bought at 235.000 ₫ last time starts at 235.000 ₫.
+/// </summary>
+public sealed record SupplierPrice(
+    int ProductId,
+    string Unit,
+    int UnitFactor,
+    decimal UnitCost,
+    string ReceiptCode,
+    DateTimeOffset ReceivedAt)
+{
+    /// <summary>The price is for a conversion unit (thùng, lốc…).</summary>
+    public bool IsPack => UnitFactor > 1;
+}

@@ -133,7 +133,7 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
         (Draft.Code is { } code ? $"Phiếu nhập {code} · Phiếu tạm" : "Phiếu nhập hàng mới") + (Draft.IsDirty ? " *" : string.Empty);
 
     public string HintText =>
-        "Giá nhập mặc định là giá vốn hiện tại; sửa ở khung bên phải. Quét mã thùng hoặc Ctrl+U để nhập theo thùng / lốc. Tồn kho chỉ tăng khi hoàn thành phiếu.";
+        "Giá nhập mặc định là giá NCC tính lần trước (theo từng đơn vị), chưa có thì giá vốn hiện tại; sửa ở khung bên phải. Quét mã thùng hoặc Ctrl+U để nhập theo thùng / lốc. Tồn kho chỉ tăng khi hoàn thành phiếu.";
 
     public string NewPriceCaption => Draft.CanChangePrices ? "Giá bán mới (để trống = giữ nguyên)" : "Giá bán mới (cần quyền đổi giá)";
 
@@ -161,6 +161,11 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
             return info + "\n" + GoodsReceiptDraft.StaleUnitMessage(line);
         }
 
+        if (LastPurchaseText(line) is { } last)
+        {
+            info += "\n" + last;
+        }
+
         if (line.IsPack)
         {
             return info + $"\nNhập theo {line.UnitDisplay} · giá vốn {Vnd.Format(line.CurrentUnitCost)} / {line.Unit} (Ctrl+U đổi)";
@@ -169,6 +174,23 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
         return line.Product.PackUnits.Count > 0
             ? info + $"\nCó thể nhập theo {string.Join(", ", line.Product.PackUnits.Select(p => $"{p.Name} ({p.Factor})"))} – Ctrl+U"
             : info;
+    }
+
+    /// <summary>
+    /// "NCC lần trước: 235.000 ₫ / thùng (PN261210-0003) · giá này +4,3%" – the supplier's last price for the line's
+    /// unit and how the price on the line compares; null when the supplier has no recent price for it.
+    /// </summary>
+    public static string? LastPurchaseText(GoodsReceiptDraftLine? line)
+    {
+        if (line?.LastPurchase is not { } last)
+        {
+            return null;
+        }
+
+        var text = $"NCC lần trước: {Vnd.Format(last.UnitCost)} / {line.Unit} ({last.ReceiptCode})";
+        return line.LastPurchaseChangePercent is { } pct and not 0
+            ? text + $" · giá này {(pct > 0 ? "+" : string.Empty)}{pct.ToString("0.#", Vnd.Culture)}%"
+            : text;
     }
 
     /// <summary>Caption of the cost box: the price is per unit received ("Giá nhập / thùng (chưa CK)").</summary>
@@ -224,6 +246,8 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
                 return property != nameof(GoodsReceiptDraftLine.MarginPercent) && line.CostChangePercent >= GoodsReceiptDraft.CostJumpPercent
                     ? Tone.Warning
                     : Tone.Normal;
+            case nameof(GoodsReceiptDraftLine.UnitCost) when line.LastPurchaseChangePercent is { } pct and not 0:
+                return pct > 0 ? Tone.Warning : Tone.Info;
             case nameof(GoodsReceiptDraftLine.SellPriceAfter) when line.NewSellPrice is { } price && price != line.CurrentSellPrice:
                 return Tone.Info;
             default:
@@ -279,7 +303,49 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
 
     // ---- Header -----------------------------------------------------------------------------------------
 
-    public void SetSupplier(int? supplierId) => Draft.SetSupplier(supplierId);
+    /// <summary>Chooses the supplier and pre-fills its last prices on the lines whose price was not typed.</summary>
+    public async Task SetSupplierAsync(int? supplierId)
+    {
+        var before = Draft.SupplierId;
+        Draft.SetSupplier(supplierId);
+        if (Draft.SupplierId != before)
+        {
+            View.RenderLines();
+            await LoadSupplierPricesAsync();
+        }
+    }
+
+    /// <summary>
+    /// Reads the chosen supplier's last prices (on opening the editor and after choosing a supplier). A failure only
+    /// costs the pre-filled prices: the lines keep the current cost and the user is told why.
+    /// </summary>
+    public async Task LoadSupplierPricesAsync()
+    {
+        if (Draft.SupplierId is not { } supplierId)
+        {
+            return;
+        }
+
+        var result = await UseAsync<IGoodsReceiptService, Result<IReadOnlyList<SupplierPrice>>>(s => s.GetSupplierPricesAsync(supplierId));
+        if (!ViewAlive || Draft.SupplierId != supplierId)
+        {
+            return;
+        }
+
+        if (result.IsFailure)
+        {
+            View.ShowMessage($"Không tải được giá nhập lần trước của NCC: {result.Error.Message}", Tone.Warning);
+            return;
+        }
+
+        var changed = Draft.SetSupplierPrices(supplierId, result.Value);
+        View.RenderLines();
+        if (changed > 0)
+        {
+            View.ShowMessage(
+                $"Đã điền giá nhập lần trước của {Supplier?.Name} cho {changed} dòng – đối chiếu lại với hóa đơn của NCC.", Tone.Muted);
+        }
+    }
 
     public void SetReference(string? supplierInvoiceNo, string? note) => Draft.SetReference(supplierInvoiceNo, note);
 

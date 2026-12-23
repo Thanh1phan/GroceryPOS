@@ -86,7 +86,7 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
         {
             if (!_rendering)
             {
-                _presenter.SetSupplier(_supplier.SelectedValue as int?);
+                _ = _presenter.SetSupplierAsync(_supplier.SelectedValue as int?);
                 _supplierInfo!.Text = _presenter.SupplierInfo;
             }
         };
@@ -115,6 +115,7 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
         _grid.AddNumberColumn(nameof(GoodsReceiptDraftLine.StockBefore), "Tồn", width: 70, decimals: 3);
         _grid.AddNumberColumn(nameof(GoodsReceiptDraftLine.Quantity), "SL nhập", width: 80, decimals: 3);
         _grid.AddMoneyColumn(nameof(GoodsReceiptDraftLine.UnitCost), "Giá nhập", width: 105);
+        _grid.AddMoneyColumn(nameof(GoodsReceiptDraftLine.LastPurchaseCost), "Lần trước", width: 100);
         _grid.AddMoneyColumn(nameof(GoodsReceiptDraftLine.DiscountAmount), "CK", width: 90);
         _grid.AddMoneyColumn(nameof(GoodsReceiptDraftLine.NetAmount), "Thành tiền", width: 120);
         _grid.AddMoneyColumn(nameof(GoodsReceiptDraftLine.EffectiveUnitCost), "Giá thực", width: 100);
@@ -136,7 +137,7 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
 
         // ---- Right: line editor -------------------------------------------------------------------------
         _lineTitle = new Label { Dock = DockStyle.Top, Height = 44, Font = new Font(Font.FontFamily, 10, FontStyle.Bold), Text = GoodsReceiptEditorPresenter.LineTitle(null) };
-        _lineInfo = new Label { Dock = DockStyle.Top, Height = 62, ForeColor = SystemColors.GrayText };
+        _lineInfo = new Label { Dock = DockStyle.Top, Height = 80, ForeColor = SystemColors.GrayText };
         _qty = new ModernNumericBox { Dock = DockStyle.Top, DecimalPlaces = 3, Minimum = 0, Maximum = 1_000_000, Enabled = false };
         _cost = new ModernCurrencyBox { Dock = DockStyle.Top, Minimum = 0, Maximum = 1_000_000_000, Enabled = false };
         _lineDiscount = new ModernCurrencyBox { Dock = DockStyle.Top, Minimum = 0, Maximum = 10_000_000_000, Enabled = false };
@@ -262,6 +263,7 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
         {
             ((IGoodsReceiptEditorView)this).RenderHeader();
             ((IGoodsReceiptEditorView)this).RenderLines();
+            _ = _presenter.LoadSupplierPricesAsync();
         };
         Shown += (_, _) =>
         {

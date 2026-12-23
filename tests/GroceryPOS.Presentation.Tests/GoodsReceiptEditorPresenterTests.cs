@@ -102,7 +102,7 @@ public sealed class GoodsReceiptEditorPresenterTests
     }
 
     [Fact]
-    public void Offers_active_suppliers_and_describes_the_chosen_one()
+    public async Task Offers_active_suppliers_and_describes_the_chosen_one()
     {
         var (host, presenter, view) = Open();
         using var _host = host;
@@ -113,7 +113,7 @@ public sealed class GoodsReceiptEditorPresenterTests
         Assert.Equal(("Chưa chọn nhà cung cấp.", Tone.Muted), presenter.Status);
         Assert.False(presenter.CanSave);
 
-        presenter.SetSupplier(7);
+        await presenter.SetSupplierAsync(7);
         Assert.Equal($"Vinamilk · 0901234567 · công nợ hiện tại {Vnd.Format(1_200_000)}", presenter.SupplierInfo);
         Assert.True(view.TotalsRenders > 0);   // draft changes redraw the totals
         Assert.Equal("Giá bán mới (để trống = giữ nguyên)", presenter.NewPriceCaption);
@@ -248,11 +248,11 @@ public sealed class GoodsReceiptEditorPresenterTests
     }
 
     [Fact]
-    public void Totals_debt_and_status_follow_the_draft()
+    public async Task Totals_debt_and_status_follow_the_draft()
     {
         var (host, presenter, view) = Open();
         using var _host = host;
-        presenter.SetSupplier(7);
+        await presenter.SetSupplierAsync(7);
         presenter.Scan("10*BIA01");
 
         Assert.Equal($"1 SP · SL 10 · tiền hàng {Vnd.Format(110_000)}", presenter.AmountsText);
@@ -273,7 +273,7 @@ public sealed class GoodsReceiptEditorPresenterTests
     {
         var (host, presenter, view) = Open();
         using var _host = host;
-        presenter.SetSupplier(7);
+        await presenter.SetSupplierAsync(7);
         presenter.Scan("BIA01");
         presenter.SetReference(" HD-01 ", null);
 
@@ -298,7 +298,7 @@ public sealed class GoodsReceiptEditorPresenterTests
     {
         var (host, presenter, view) = Open();
         using var _host = host;
-        presenter.SetSupplier(7);
+        await presenter.SetSupplierAsync(7);
         presenter.Scan("BIA01");
 
         host.Receipts.OnSave = _ => new Error("x", "Lỗi");
@@ -315,7 +315,7 @@ public sealed class GoodsReceiptEditorPresenterTests
     {
         var (host, presenter, view) = Open();
         using var _host = host;
-        presenter.SetSupplier(7);
+        await presenter.SetSupplierAsync(7);
         presenter.Scan("10*BIA01");
 
         view.ConfirmAnswer = false;
@@ -326,7 +326,7 @@ public sealed class GoodsReceiptEditorPresenterTests
 
         view.ConfirmAnswer = true;
         await presenter.CompleteAsync();
-        Assert.Equal(["save:", "complete:4"], host.Receipts.Calls);
+        Assert.Equal(["prices:7", "save:", "complete:4"], host.Receipts.Calls);
         Assert.NotNull(view.Completion);
         Assert.True(view.Closed);
         Assert.True(presenter.Saved);
@@ -349,7 +349,7 @@ public sealed class GoodsReceiptEditorPresenterTests
     {
         var (host, presenter, view) = Open();
         using var _host = host;
-        presenter.SetSupplier(7);
+        await presenter.SetSupplierAsync(7);
         presenter.Scan("10*BIA01");
         var line = presenter.Draft.Find(1)!;
         Assert.False(line.IsBelowCost);
@@ -377,7 +377,7 @@ public sealed class GoodsReceiptEditorPresenterTests
     {
         var (host, presenter, view) = Open();
         using var _host = host;
-        presenter.SetSupplier(7);
+        await presenter.SetSupplierAsync(7);
         presenter.Scan("10*BIA01");
         host.Inventory.Stock[0] = Beer with { StockQuantity = 4 };
         view.ConfirmAnswer = false;
@@ -394,7 +394,7 @@ public sealed class GoodsReceiptEditorPresenterTests
     {
         var (host, presenter, view) = Open();
         using var _host = host;
-        presenter.SetSupplier(7);
+        await presenter.SetSupplierAsync(7);
         presenter.Scan("BIA01");
         host.Inventory.Stock[0] = Beer with { IsActive = false };
 
@@ -410,7 +410,7 @@ public sealed class GoodsReceiptEditorPresenterTests
     {
         var (host, presenter, view) = Open();
         using var _host = host;
-        presenter.SetSupplier(7);
+        await presenter.SetSupplierAsync(7);
         presenter.Scan("BIA01");
         host.Inventory.FailStockWith = new Error("x", "Lỗi");
 
@@ -482,7 +482,7 @@ public sealed class GoodsReceiptEditorPresenterTests
 
         var (host2, presenter2, view2) = Open();
         using var _host2 = host2;
-        presenter2.SetSupplier(7);
+        await presenter2.SetSupplierAsync(7);
         presenter2.Scan("BIA01");
         host2.Receipts.OnSave = _ => PurchasingErrors.ReceiptNotFound;
         Assert.False(await presenter2.SaveAsync());   // never saved: nothing to look up
@@ -495,12 +495,12 @@ public sealed class GoodsReceiptEditorPresenterTests
         new StockPackList([new("thùng", 24, "CASE24")]));
 
     [Fact]
-    public void Ctrl_U_receives_the_line_by_the_case_and_back()
+    public async Task Ctrl_U_receives_the_line_by_the_case_and_back()
     {
         var draft = new GoodsReceiptDraft([CaseBeer, Water], canChangePrices: true);
         var (host, presenter, view) = Open(draft);
         using var _host = host;
-        presenter.SetSupplier(7);
+        await presenter.SetSupplierAsync(7);
         presenter.Scan("CAN24");
         Assert.Contains("Có thể nhập theo thùng (24) – Ctrl+U", GoodsReceiptEditorPresenter.LineInfo(view.SelectedLine));
         Assert.Equal("Giá nhập / lon (chưa CK)", GoodsReceiptEditorPresenter.CostCaption(view.SelectedLine));
@@ -563,5 +563,62 @@ public sealed class GoodsReceiptEditorPresenterTests
         var refresh = draft.RefreshCatalog([CaseBeer with { Packs = new StockPackList([new("thùng", 20, "CASE24")]) }]);
 
         Assert.StartsWith("Quy cách đóng gói của Bia Tiger vừa thay đổi", GoodsReceiptEditorPresenter.ReviewMessage(refresh));
+    }
+
+    private static SupplierPrice LastPrice(int productId, string unit, int factor, decimal cost) =>
+        new(productId, unit, factor, cost, "PN261210-0003", new DateTimeOffset(2026, 12, 10, 3, 0, 0, TimeSpan.Zero));
+
+    [Fact]
+    public async Task Choosing_the_supplier_fills_its_last_prices_and_says_so()
+    {
+        var (host, presenter, view) = Open();
+        using var _host = host;
+        host.Receipts.Prices[7] = [LastPrice(1, "lon", 1, 10_500)];
+        presenter.Scan("24*BIA01");
+        presenter.Scan("NUOC01");
+
+        await presenter.SetSupplierAsync(7);
+
+        var beer = presenter.Draft.Find(1)!;
+        Assert.Equal(10_500m, beer.UnitCost);
+        Assert.Equal(6_000m, presenter.Draft.Find(2)!.UnitCost);
+        Assert.Equal(("Đã điền giá nhập lần trước của Vinamilk cho 1 dòng – đối chiếu lại với hóa đơn của NCC.", Tone.Muted), view.LastMessage);
+        Assert.Contains("NCC lần trước: 10.500 ₫ / lon (PN261210-0003)", GoodsReceiptEditorPresenter.LineInfo(beer));
+        Assert.Equal(Tone.Normal, GoodsReceiptEditorPresenter.CellTone(beer, nameof(GoodsReceiptDraftLine.UnitCost)));
+
+        presenter.Draft.UpdateLine(1, 24, 11_000);
+        Assert.Equal("NCC lần trước: 10.500 ₫ / lon (PN261210-0003) · giá này +4,8%", GoodsReceiptEditorPresenter.LastPurchaseText(beer));
+        Assert.Equal(Tone.Warning, GoodsReceiptEditorPresenter.CellTone(beer, nameof(GoodsReceiptDraftLine.UnitCost)));
+        Assert.Null(GoodsReceiptEditorPresenter.LastPurchaseText(presenter.Draft.Find(2)));
+    }
+
+    [Fact]
+    public async Task Prices_are_loaded_when_a_draft_opens_with_its_supplier()
+    {
+        var draft = new GoodsReceiptDraft([Beer, Water, Old], canChangePrices: true);
+        draft.SetSupplier(7);
+        var (host, presenter, view) = Open(draft);
+        using var _host = host;
+        host.Receipts.Prices[7] = [LastPrice(2, "lon", 1, 5_800)];
+
+        await presenter.LoadSupplierPricesAsync();
+        presenter.Scan("NUOC01");
+
+        Assert.Equal(5_800m, presenter.Draft.Find(2)!.UnitCost);
+        Assert.Contains("prices:7", host.Receipts.Calls);
+    }
+
+    [Fact]
+    public async Task Unreadable_prices_keep_the_cost_and_warn()
+    {
+        var (host, presenter, view) = Open();
+        using var _host = host;
+        host.Receipts.FailPricesWith = new Error("forbidden", "Bạn không có quyền nhập hàng.");
+        presenter.Scan("BIA01");
+
+        await presenter.SetSupplierAsync(7);
+
+        Assert.Equal(11_000m, presenter.Draft.Find(1)!.UnitCost);
+        Assert.Equal(("Không tải được giá nhập lần trước của NCC: Bạn không có quyền nhập hàng.", Tone.Warning), view.LastMessage);
     }
 }
