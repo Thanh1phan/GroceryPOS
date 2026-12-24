@@ -132,3 +132,65 @@ public class ProductImportExportServiceTests
         Assert.Empty(_products.All);
     }
 }
+
+public class ProductImportPackReviewTests
+{
+    private readonly InMemoryProductRepository _products = new();
+    private readonly InMemoryCategoryRepository _categories = new();
+    private readonly FakeUnitOfWork _uow = new();
+    private readonly UserSessionStore _session = new();
+    private readonly RecordingAuditService _audit = new();
+    private readonly FakeClock _clock = new();
+    private readonly FakeTranscoder _transcoder = new();
+    private readonly Category _category = new("Đồ uống");
+
+    public ProductImportPackReviewTests()
+    {
+        _categories.Add(_category);
+        _session.SignIn(new UserSession(1, "admin", "Quản trị viên", SystemRoles.Admin,
+            new[] { Permissions.ProductsView, Permissions.ProductsManage, Permissions.PricesChange }.ToHashSet(), _clock.Now));
+    }
+
+    private ProductService Products => new(_products, _categories, new InMemoryPriceHistoryRepository(), _uow, _session, _audit, _clock);
+
+    private ProductImportExportService CreateSut() => new(Products, _products, _categories, _transcoder, _session, _audit, _uow);
+
+    private ProductImportRow Row(string code, decimal sell) =>
+        new(2, code, null, "Bia Tiger", _category.Name, "lon", 12_500, sell, VatRate.Ten, 24, true);
+
+    private async Task AddBeerAsync(string code)
+    {
+        await Products.CreateAsync(new SaveProductRequest(code, null, "Bia Tiger", _category.Id, "lon", 12_500, 15_000, VatRate.Ten, 24));
+        _products.All.Single(p => p.Code == code).SetUnits([new("thùng", 24, 340_000)]);
+    }
+
+    [Fact]
+    public async Task Price_cut_on_a_product_with_packs_is_flagged_on_its_row()
+    {
+        await AddBeerAsync("BIA01");
+        _transcoder.RowsToReturn.Add(Row("BIA01", 14_000));
+
+        var summary = (await CreateSut().ImportAsync(Stream.Null)).Value;
+
+        var row = Assert.Single(summary.Rows);
+        Assert.Equal(ImportRowOutcome.Updated, row.Outcome);
+        Assert.True(row.NeedsPackReview);
+        Assert.Equal(1, summary.PackReviews);
+        Assert.Contains("xem lại giá thùng (đắt hơn mua lẻ)", row.Message);
+        Assert.Equal(15_000m, row.PackReview!.OldSellPrice);
+    }
+
+    [Fact]
+    public async Task Unchanged_price_or_a_product_without_packs_gets_no_note()
+    {
+        await AddBeerAsync("BIA01");
+        await Products.CreateAsync(new SaveProductRequest("BIA02", null, "Bia Tiger", _category.Id, "lon", 12_500, 15_000, VatRate.Ten, 24));
+        _transcoder.RowsToReturn.Add(Row("BIA01", 15_000));
+        _transcoder.RowsToReturn.Add(Row("BIA02", 14_000) with { RowNumber = 3 });
+
+        var summary = (await CreateSut().ImportAsync(Stream.Null)).Value;
+
+        Assert.All(summary.Rows, r => Assert.Null(r.Message));
+        Assert.Equal(0, summary.PackReviews);
+    }
+}

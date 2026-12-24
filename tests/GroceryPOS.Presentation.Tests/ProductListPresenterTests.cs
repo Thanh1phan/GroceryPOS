@@ -265,4 +265,98 @@ public sealed class ProductListPresenterTests
         Assert.Equal([ProductListPresenter.NoPermission], view.Warnings);
         Assert.Empty(view.UnitsFor);
     }
+
+    private static readonly ProductListItem Beer = new(8, "BIA01", null, "Bia Tiger", 2, "Đồ uống", "lon", 12_500, 15_000, 10, 240, 24, true, "thùng 24");
+
+    private static readonly ProductDetail BeerDetail = new(8, "BIA01", null, "Bia Tiger", 2, "Đồ uống", "lon", 12_500, 15_000, 10, 240, 24, true);
+
+    private static ProductUnitsDto BeerUnitsAt(decimal sellPrice) =>
+        new(8, "BIA01", "Bia Tiger", "lon", 12_500, sellPrice, [new("thùng", 24, 340_000, "CASE")]);
+
+    [Fact]
+    public async Task Cutting_the_base_price_offers_to_fix_the_pack_prices()
+    {
+        var (host, presenter, view) = Create();
+        using var _ = host;
+        host.Products.Details[8] = BeerDetail;
+        host.ProductUnits.Items[8] = BeerUnitsAt(14_000); // saved with a lower price per can
+        view.EditorResult = true;
+
+        await presenter.EditAsync(Beer);
+
+        var question = Assert.Single(view.Questions);
+        Assert.Contains("Giá bán lẻ 15.000 ₫ → 14.000 ₫ / lon", question);
+        Assert.Contains("mua lẻ 24 lon chỉ 336.000 ₫", question);
+        Assert.Empty(view.DangerQuestions);
+        Assert.Equal(8, Assert.Single(view.UnitsFor).ProductId);
+        Assert.Equal(["Đã lưu sản phẩm BIA01 – Bia Tiger.", "Đã lưu đơn vị quy đổi của Bia Tiger."], view.Successes);
+        Assert.Equal(1, view.Reloads);
+    }
+
+    [Fact]
+    public async Task Declining_the_pack_review_keeps_the_saved_product()
+    {
+        var (host, presenter, view) = Create();
+        using var _ = host;
+        host.Products.Details[8] = BeerDetail;
+        host.ProductUnits.Items[8] = BeerUnitsAt(14_000);
+        view.EditorResult = true;
+        view.ConfirmAnswer = false;
+
+        await presenter.EditAsync(Beer);
+
+        Assert.Single(view.Questions);
+        Assert.Empty(view.UnitsFor);
+        Assert.Equal(["Đã lưu sản phẩm BIA01 – Bia Tiger."], view.Successes);
+        Assert.Equal(1, view.Reloads);
+    }
+
+    [Fact]
+    public async Task Pack_at_a_loss_is_asked_in_red()
+    {
+        var (host, presenter, view) = Create();
+        using var _ = host;
+        host.Products.Details[8] = BeerDetail;
+        host.ProductUnits.Items[8] = BeerUnitsAt(15_500) with { CostPrice = 14_500 };
+        view.EditorResult = true;
+        view.ConfirmAnswer = false;
+
+        await presenter.EditAsync(Beer);
+
+        Assert.Contains("không có lãi", Assert.Single(view.DangerQuestions));
+    }
+
+    [Fact]
+    public async Task Packs_still_fine_after_a_small_rise_only_get_a_toast()
+    {
+        var (host, presenter, view) = Create();
+        using var _ = host;
+        host.Products.Details[8] = BeerDetail;
+        host.ProductUnits.Items[8] = BeerUnitsAt(16_000);
+        view.EditorResult = true;
+
+        await presenter.EditAsync(Beer);
+
+        Assert.Empty(view.Questions);
+        Assert.Empty(view.UnitsFor);
+        Assert.Contains(view.Successes, s => s.Contains("giữ nguyên, vẫn hợp lý"));
+    }
+
+    [Fact]
+    public async Task Same_price_or_unreadable_units_ask_nothing()
+    {
+        var (host, presenter, view) = Create();
+        using var _ = host;
+        host.Products.Details[8] = BeerDetail;
+        host.ProductUnits.Items[8] = BeerUnitsAt(15_000); // only the name was changed
+        view.EditorResult = true;
+
+        await presenter.EditAsync(Beer);
+        host.ProductUnits.FailWith = Error.Forbidden();
+        await presenter.EditAsync(Beer);
+
+        Assert.Empty(view.Questions);
+        Assert.Equal(2, view.Successes.Count);
+        Assert.Equal(2, view.Reloads);
+    }
 }

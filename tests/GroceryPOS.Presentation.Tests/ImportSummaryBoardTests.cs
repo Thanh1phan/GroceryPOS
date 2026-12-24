@@ -72,4 +72,31 @@ public sealed class ImportSummaryBoardTests
         Assert.Equal(Tone.Warning, empty.Headline.Tone);
         Assert.Empty(empty.Rows);
     }
+
+    [Fact]
+    public void Pack_reviews_turn_the_headline_amber_and_come_after_failures()
+    {
+        var review = PackPriceReview.For("BIA01", "Bia Tiger", "lon", 15_000, 14_000, 12_500, [new("thùng", 24, 340_000)])!;
+        var flagged = new ImportRowResult(6, "BIA01", ImportRowOutcome.Updated, review.ShortText, review);
+        var board = new ImportSummaryBoard(Summary(Created2, Updated3, flagged));
+
+        Assert.Equal(1, board.PackReviews);
+        Assert.Equal(Tone.Warning, board.Headline.Tone);
+        Assert.Contains("1 sản phẩm đổi giá lẻ nhưng giá lốc/thùng chưa đổi theo", board.Headline.Text);
+        Assert.Equal("BIA01", board.Rows[0].Code);
+        Assert.Equal(Tone.Warning, board.Rows[0].Tone);
+        Assert.StartsWith("Dòng 6 · BIA01: Giá lẻ 15.000 ₫ → 14.000 ₫: xem lại giá thùng", board.PackReviewsText());
+    }
+
+    [Fact]
+    public void A_pack_note_without_issues_stays_green()
+    {
+        var review = PackPriceReview.For("BIA01", "Bia Tiger", "lon", 15_000, 16_000, 12_500, [new("thùng", 24, 340_000)])!;
+        var board = new ImportSummaryBoard(Summary(new ImportRowResult(2, "BIA01", ImportRowOutcome.Updated, review.ShortText, review)));
+
+        Assert.Equal(0, board.PackReviews);
+        Assert.Equal(Tone.Success, board.Headline.Tone);
+        Assert.Equal(Tone.Info, Assert.Single(board.Rows).Tone);
+        Assert.Equal(string.Empty, board.PackReviewsText());
+    }
 }

@@ -126,6 +126,7 @@ public sealed class ProductImportExportService : IProductImportExportAppService
 
         var request = new SaveProductRequest(row.Code, row.Barcode, row.Name, category.Id, row.Unit, row.CostPrice, row.SellPrice, row.VatRate, row.MinStockLevel);
         var existing = existingByCode.GetValueOrDefault(row.Code.Trim());
+        var oldSellPrice = existing?.SellPrice ?? 0; // read before the update: the tracked entity is the one changed
 
         var result = existing is null
             ? await _products.CreateAsync(request, cancellationToken)
@@ -141,7 +142,21 @@ public sealed class ProductImportExportService : IProductImportExportAppService
             await _products.SetActiveAsync(result.Value.Id, row.IsActive, cancellationToken);
         }
 
-        return new ImportRowResult(row.RowNumber, row.Code, existing is null ? ImportRowOutcome.Created : ImportRowOutcome.Updated, null);
+        if (existing is null)
+        {
+            return new ImportRowResult(row.RowNumber, row.Code, ImportRowOutcome.Created, null);
+        }
+
+        var saved = result.Value;
+        var review = PackPriceReview.For(
+            saved.Code,
+            saved.Name,
+            saved.Unit,
+            oldSellPrice,
+            saved.SellPrice,
+            saved.CostPrice,
+            existing.Units.Select(u => new ProductUnitInput(u.Name, u.Factor, u.SellPrice, u.Barcode)).ToList());
+        return new ImportRowResult(row.RowNumber, row.Code, ImportRowOutcome.Updated, review?.ShortText, review);
     }
 
     private Error? Authorize()

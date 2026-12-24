@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-24
+- **Xem lại giá lốc/thùng khi đổi giá lẻ**: saving a new selling price on Sản phẩm for a product sold by the pack re-checks every pack against the new price. If a pack is now dearer than buying the cans one by one, sells at or below cost, or got a much bigger discount than before (≥ 10 points after a rise), the app lists each pack ("1 thùng (24 lon) 340.000 ₫ = 14.167 ₫/lon, đắt hơn lẻ 1,2% (trước: rẻ hơn 5,6%)") and offers to open **Đơn vị quy đổi** right away – in red when a pack loses money.
+- **Suggested price**: after a big rise the line suggests the pack price that keeps the old discount, rounded to 1.000 ₫ (thùng 408.000 ₫ when a can goes 15.000 → 18.000 ₫). When every pack still looks fine, a toast just says the pack prices were kept.
+- **Excel import**: updated rows whose new price leaves a pack looking wrong are shown in amber with the reason ("Giá lẻ 15.000 ₫ → 14.000 ₫: xem lại giá thùng (đắt hơn mua lẻ)…"), listed right after the failed rows, mentioned in the headline, and can be copied with "Sao chép SP cần xem giá lốc/thùng".
+- New pure `PackPriceReview` (Application.Catalog); `ImportRowResult.PackReview` / `ImportSummary.PackReviews`; no migration needed.
+- 16 new tests (Domain 195, Application 638, Infrastructure 68, UI.Controls 465, Presentation 700 – all passing).
+
 ## 2026-12-23
 - **Giá NCC lần trước on Nhập hàng**: choosing the supplier on the goods receipt editor fills each line with what that supplier charged last time for the product *in that unit* – a thùng starts at the last thùng price (235.000 ₫), not 24 × the can price; products the supplier has not delivered in the past year keep the current cost. The status line says how many lines were filled.
 - **Per unit, safely**: Ctrl+U to a unit with its own last price takes that price; otherwise the price per can is kept. A price paid for a thùng of another size is not offered, a free line (0 ₫, hàng tặng) does not count as a price, and switching supplier drops the old supplier's prices (a late answer for it is ignored).

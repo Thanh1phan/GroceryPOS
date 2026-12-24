@@ -112,7 +112,7 @@ public sealed class ProductListPresenter : Presenter<IProductListView>
             return;
         }
 
-        await OpenEditorAsync(detail.Value);
+        await OpenEditorAsync(detail.Value, hasUnits: !string.IsNullOrWhiteSpace(product.UnitsText));
     }
 
     public void ShowPriceHistory(ProductListItem product)
@@ -257,7 +257,7 @@ public sealed class ProductListPresenter : Presenter<IProductListView>
         await View.ReloadAsync();
     }
 
-    private async Task OpenEditorAsync(ProductDetail? product)
+    private async Task OpenEditorAsync(ProductDetail? product, bool hasUnits = false)
     {
         if (!CanManage)
         {
@@ -271,6 +271,50 @@ public sealed class ProductListPresenter : Presenter<IProductListView>
         }
 
         View.ToastSuccess(product is null ? "Đã thêm sản phẩm mới." : $"Đã lưu sản phẩm {product.Code} – {product.Name}.");
-        await View.ReloadAsync();
+        if (product is not null && hasUnits)
+        {
+            await ReviewPackPricesAsync(product);
+        }
+
+        if (ViewAlive)
+        {
+            await View.ReloadAsync();
+        }
     }
+
+    /// <summary>
+    /// After the base selling price of a product with packs changed, the pack prices stay as they were: re-reads the
+    /// units and, when a pack now looks wrong (dearer than singles, at a loss, or a much bigger discount than before),
+    /// offers to open Đơn vị quy đổi right away. When every pack still looks fine, a toast says so.
+    /// </summary>
+    private async Task ReviewPackPricesAsync(ProductDetail before)
+    {
+        var units = await UseAsync<IProductUnitService, Result<ProductUnitsDto>>(s => s.GetAsync(before.Id));
+        if (!ViewAlive || units.IsFailure || PackPriceReview.For(units.Value, before.SellPrice) is not { } review)
+        {
+            return; // nothing to review, or the units could not be read: the product itself was saved anyway
+        }
+
+        if (!review.NeedsAttention)
+        {
+            View.ToastSuccess(review.ShortText, PackReviewTitle);
+            return;
+        }
+
+        if (!View.Confirm(
+                review.Text + "\n\nMở Đơn vị quy đổi để sửa giá ngay?",
+                PackReviewTitle,
+                "Sửa giá đơn vị quy đổi",
+                danger: review.WorstIssue == PackPriceIssue.AtOrBelowCost))
+        {
+            return;
+        }
+
+        if (View.OpenUnits(units.Value) && ViewAlive)
+        {
+            View.ToastSuccess($"Đã lưu đơn vị quy đổi của {before.Name}.");
+        }
+    }
+
+    public const string PackReviewTitle = "Xem lại giá đơn vị quy đổi";
 }

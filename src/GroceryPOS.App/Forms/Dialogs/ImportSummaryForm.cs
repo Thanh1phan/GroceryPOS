@@ -79,6 +79,7 @@ internal sealed class ImportSummaryForm : Form
                     Tone.Danger => colors.Danger,
                     Tone.Success => colors.Success,
                     Tone.Info => colors.Primary,
+                    Tone.Warning => colors.Warning,
                     _ => colors.TextPrimary,
                 };
             }
@@ -92,6 +93,13 @@ internal sealed class ImportSummaryForm : Form
             var copy = new ModernButton { Text = "Sao chép dòng lỗi", Variant = ButtonVariant.Secondary, IconGlyph = Glyphs.Copy, Dock = DockStyle.Left, AutoFitWidth = true };
             copy.Click += (_, _) => CopyFailures();
             footer.Controls.Add(copy);
+        }
+
+        if (_board.PackReviews > 0)
+        {
+            var copyPacks = new ModernButton { Text = "Sao chép SP cần xem giá lốc/thùng", Variant = ButtonVariant.Secondary, IconGlyph = Glyphs.Copy, Dock = DockStyle.Left, AutoFitWidth = true };
+            copyPacks.Click += (_, _) => CopyText(_board.PackReviewsText(), $"Đã sao chép {_board.PackReviews:#,0} sản phẩm cần xem lại giá lốc/thùng.");
+            footer.Controls.Add(copyPacks);
         }
 
         AcceptButton = close;
@@ -114,12 +122,15 @@ internal sealed class ImportSummaryForm : Form
         _grid.SetItems(_board.Rows.ToList());
     }
 
-    private void CopyFailures()
+    private void CopyFailures() =>
+        CopyText(_board.FailuresText(), $"Đã sao chép {_board.Failed:#,0} dòng lỗi – dán vào Excel hoặc Zalo để sửa.");
+
+    private void CopyText(string text, string done)
     {
         try
         {
-            Clipboard.SetText(_board.FailuresText());
-            Toaster.Success(this, $"Đã sao chép {_board.Failed:#,0} dòng lỗi – dán vào Excel hoặc Zalo để sửa.");
+            Clipboard.SetText(text);
+            Toaster.Success(this, done);
         }
         catch (System.Runtime.InteropServices.ExternalException ex)
         {

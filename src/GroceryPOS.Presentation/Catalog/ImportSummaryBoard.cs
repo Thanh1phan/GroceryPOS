@@ -39,7 +39,31 @@ public sealed class ImportSummaryBoard
 
     public bool CanCopyFailures => _summary.Failed > 0;
 
+    /// <summary>Updated products whose packs (lốc, thùng…) should be re-priced after the new selling price.</summary>
+    public int PackReviews => _summary.PackReviews;
+
+    /// <summary>Sentence added to the headline when some packs need a new price; empty otherwise.</summary>
+    public string PackReviewNote => _summary.PackReviews == 0
+        ? string.Empty
+        : $"{N(_summary.PackReviews)} sản phẩm đổi giá lẻ nhưng giá lốc/thùng chưa đổi theo (dòng màu vàng) – mở Sản phẩm › Đơn vị quy đổi để xem lại.";
+
     public (string Text, Tone Tone) Headline
+    {
+        get
+        {
+            var (text, tone) = BaseHeadline;
+            return PackReviewNote.Length == 0
+                ? (text, tone)
+                : (text + " " + PackReviewNote, tone == Tone.Success ? Tone.Warning : tone);
+        }
+    }
+
+    /// <summary>Pack price reminders, one per line ("Dòng 3 · BIA01: Giá lẻ … xem lại giá thùng…"), for the clipboard.</summary>
+    public string PackReviewsText() => string.Join(
+        Environment.NewLine,
+        _summary.Rows.Where(r => r.NeedsPackReview).OrderBy(r => r.RowNumber).Select(r => $"Dòng {r.RowNumber} · {r.Code}: {r.Message}"));
+
+    private (string Text, Tone Tone) BaseHeadline
     {
         get
         {
@@ -71,9 +95,9 @@ public sealed class ImportSummaryBoard
     public IReadOnlyList<ImportSummaryRow> Rows =>
         _summary.Rows
             .Where(r => !(ShowFailedOnly && CanFilter) || r.Outcome == ImportRowOutcome.Failed)
-            .OrderBy(r => r.Outcome == ImportRowOutcome.Failed ? 0 : 1)
+            .OrderBy(r => r.Outcome == ImportRowOutcome.Failed ? 0 : r.NeedsPackReview ? 1 : 2)
             .ThenBy(r => r.RowNumber)
-            .Select(r => new ImportSummaryRow(r.RowNumber, r.Code, OutcomeName(r.Outcome), ToneOf(r.Outcome), r.Message ?? string.Empty))
+            .Select(r => new ImportSummaryRow(r.RowNumber, r.Code, OutcomeName(r.Outcome), r.NeedsPackReview ? Tone.Warning : ToneOf(r.Outcome), r.Message ?? string.Empty))
             .ToList();
 
     /// <summary>Failed rows, one per line ("Dòng 5 · SP001: Giá bán phải lớn hơn 0."), for the clipboard.</summary>
