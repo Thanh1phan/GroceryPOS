@@ -2,6 +2,25 @@
 
 Checklist of milestones. Each daily run picks the next unchecked items.
 
+## Release plan – v1.0 on 03/01/2027
+
+The project wraps up with release **v1.0.0 on Sunday 03/01/2027**. One daily run (17:22, Asia/Ho_Chi_Minh) per row; each run takes the row for its date. If a run cannot finish its row, the next run finishes it first and the slip comes out of the **cut line** below, never out of the stabilisation or release days.
+
+| Date | Run | Scope (done = checked in M9 / M10 below) |
+|---|---|---|
+| Fri 25/12 | 1 | Unit conversions – units in Excel import/export (a "Đơn vị quy đổi" column, e.g. `thùng:24:340000:mã; lốc:6:88000`, validated per row, pack prices need `prices.change`) |
+| Sat 26/12 | 2 | Unit conversions – return single lon from a thùng on Trả hàng in the base unit (closes the unit-conversion item) |
+| Sun 27/12 | 3 | Promotions 1/3 – domain + application: `Promotion` (time-limited price, buy X get Y, combo price; active window, days/hours, customer group optional), pricing engine on a cart (best promotion per line, no stacking with manual line discount), `promotions.manage` permission, audit, migration (SQLite + SQL Server) |
+| Mon 28/12 | 4 | Promotions 2/3 – Khuyến mãi screen: list with status (sắp diễn ra / đang chạy / đã hết), edit dialog per type with product picker, stop early, MVP presenters + tests |
+| Tue 29/12 | 5 | Promotions 3/3 – at the till: applied automatically in `PosCart`, shown on cart, receipt and customer screen, kept on invoice lines (returns refund the promoted price), "Khuyến mãi" in revenue report |
+| Wed 30/12 | 6 | Expiry 1/2 – lot + expiry date on goods receipt lines, stock by lot, FEFO consumption on sale/return/adjustment, migration |
+| Thu 31/12 | 7 | Expiry 2/2 – "Sắp hết hạn" tab on Tồn kho, alert card on Tổng quan (configurable days in Cấu hình), FEFO hint and expired-goods write-off |
+| Fri 01/01 | 8 | Barcode labels – in-store EAN-13 codes (prefix 20–29) for products without a manufacturer barcode, label sheet (A4 / 40×30 roll) with name + price, print preview |
+| Sat 02/01 | 9 | Stabilisation – no new features: review the week's features end to end, fix bugs, fill test gaps, layout check of new screens, migrations tested from an old database |
+| Sun 03/01 | 10 | **Release v1.0.0** – version bump, README (install, default admin, features, architecture), user guide for the store (Vietnamese), CHANGELOG release notes, CI installer green, tag `v1.0.0`; daily runs stop |
+
+**Cut line** (dropped first, in this order, if the schedule slips): barcode labels → expiry alerts polish (2/2 shrinks to the Tồn kho tab only) → promotion combo type. Moved after v1.0 (backlog): banks missing from the VietQR list (needs an official BIN source).
+
 ## M1 – Foundation
 - [x] Solution layout, `Directory.Build.props`, `.editorconfig`, `.gitignore`
 - [x] Domain: base entities (`Entity`, `AuditableEntity`), `DomainException`, guards
@@ -104,5 +123,10 @@ Checklist of milestones. Each daily run picks the next unchecked items.
 - [ ] Promotions (khuyến mãi): time-limited price, buy X get Y, combo price; applied automatically at checkout and shown on receipt and customer screen
 - [ ] Expiry tracking (hạn sử dụng): lot/expiry on goods receipt, near-expiry alerts on Tổng quan and Tồn kho, FEFO hint on stock out
 - [x] Transfer payment QR (VietQR): bank account on Cấu hình › Chuyển khoản with a live code to test, code with the amount on the customer screen and at the counter (Ctrl+Q), code to pay the debt on credit receipts (`Application.Payments`: `VietQr`, `VietQrBanks`, `TransferQr`, `QrMatrix`)
-- [ ] Banks missing from the VietQR list (CIMB, Cake, Ubank, Timo, …) once their BINs are confirmed with an official source
+- [ ] Banks missing from the VietQR list (CIMB, Cake, Ubank, Timo, …) once their BINs are confirmed with an official source *(after v1.0)*
 - [ ] Barcode label printing for products without a manufacturer barcode (in-store codes, price labels)
+
+## M10 – Release v1.0 (03/01/2027)
+- [ ] Stabilisation day: end-to-end review of promotions, expiry and labels; bug fixes; migrations upgrade an old database cleanly
+- [ ] Version 1.0.0 (`Directory.Build.props`, installer), README and Vietnamese user guide (`docs/HuongDanSuDung.md`) final
+- [ ] Release notes in CHANGELOG, CI installer artifact green, git tag `v1.0.0`
