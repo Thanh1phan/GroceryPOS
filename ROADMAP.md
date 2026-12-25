@@ -2,24 +2,30 @@
 
 Checklist of milestones. Each daily run picks the next unchecked items.
 
-## Release plan – v1.0 on 03/01/2027
+## Release plan – v1.0 on 07/01/2027
 
-The project wraps up with release **v1.0.0 on Sunday 03/01/2027**. One daily run (17:22, Asia/Ho_Chi_Minh) per row; each run takes the row for its date. If a run cannot finish its row, the next run finishes it first and the slip comes out of the **cut line** below, never out of the stabilisation or release days.
+Priority: **every feature complete and correct at go-live**, so the full feature set is kept and five days of quality work come before the release of **v1.0.0 on Thursday 07/01/2027**. One daily run (17:22, Asia/Ho_Chi_Minh) per row; each run takes the row for its date. If a feature row slips, the next run finishes it first and the dates after it (release included) move by the same number of days – quality days are never shortened and features are never dropped silently.
 
 | Date | Run | Scope (done = checked in M9 / M10 below) |
 |---|---|---|
 | Fri 25/12 | 1 | Unit conversions – units in Excel import/export (a "Đơn vị quy đổi" column, e.g. `thùng:24:340000:mã; lốc:6:88000`, validated per row, pack prices need `prices.change`) |
 | Sat 26/12 | 2 | Unit conversions – return single lon from a thùng on Trả hàng in the base unit (closes the unit-conversion item) |
-| Sun 27/12 | 3 | Promotions 1/3 – domain + application: `Promotion` (time-limited price, buy X get Y, combo price; active window, days/hours, customer group optional), pricing engine on a cart (best promotion per line, no stacking with manual line discount), `promotions.manage` permission, audit, migration (SQLite + SQL Server) |
+| Sun 27/12 | 3 | Promotions 1/3 – domain + application: `Promotion` (time-limited price, buy X get Y, combo price; active window, days/hours), pricing engine on a cart (best promotion per line, no stacking with a manual line discount), `promotions.manage`, audit, migration (SQLite + SQL Server) |
 | Mon 28/12 | 4 | Promotions 2/3 – Khuyến mãi screen: list with status (sắp diễn ra / đang chạy / đã hết), edit dialog per type with product picker, stop early, MVP presenters + tests |
-| Tue 29/12 | 5 | Promotions 3/3 – at the till: applied automatically in `PosCart`, shown on cart, receipt and customer screen, kept on invoice lines (returns refund the promoted price), "Khuyến mãi" in revenue report |
+| Tue 29/12 | 5 | Promotions 3/3 – at the till: applied automatically in `PosCart`, shown on cart, receipt and customer screen, kept on invoice lines (returns refund the promoted price), "Khuyến mãi" in the revenue report |
 | Wed 30/12 | 6 | Expiry 1/2 – lot + expiry date on goods receipt lines, stock by lot, FEFO consumption on sale/return/adjustment, migration |
-| Thu 31/12 | 7 | Expiry 2/2 – "Sắp hết hạn" tab on Tồn kho, alert card on Tổng quan (configurable days in Cấu hình), FEFO hint and expired-goods write-off |
-| Fri 01/01 | 8 | Barcode labels – in-store EAN-13 codes (prefix 20–29) for products without a manufacturer barcode, label sheet (A4 / 40×30 roll) with name + price, print preview |
-| Sat 02/01 | 9 | Stabilisation – no new features: review the week's features end to end, fix bugs, fill test gaps, layout check of new screens, migrations tested from an old database |
-| Sun 03/01 | 10 | **Release v1.0.0** – version bump, README (install, default admin, features, architecture), user guide for the store (Vietnamese), CHANGELOG release notes, CI installer green, tag `v1.0.0`; daily runs stop |
+| Thu 31/12 | 7 | Expiry 2/2 – "Sắp hết hạn" tab on Tồn kho, alert card on Tổng quan (days configurable in Cấu hình), FEFO hint, expired-goods write-off |
+| Fri 01/01 | 8 | Barcode labels – in-store EAN-13 codes (prefix 20–29) for products without a manufacturer barcode, label sheet (A4 / 40×30 roll) with name + price, print preview. **Feature freeze after this run.** |
+| Sat 02/01 | 9 | QA 1 – end-to-end business-day tests on a real SQLite database through the real services (no fakes): open shift → goods receipt (by case, with lots) → sales (cash, transfer, credit, packs, promotions, FEFO) → customer return → supplier return → debt collection and supplier payment → stock count → close shift → reports. Reconciliation checks: stock = sum of movements, lot stock = product stock, shift cash = float + cash in − cash out, revenue report = invoices − returns, debt ledgers balance, loyalty points replay |
+| Sun 03/01 | 10 | QA 2 – Windows start-up and data safety: `--smoke-test` mode (build the host, create a fresh database and upgrade a database from the oldest schema, resolve every screen, dialog and presenter from DI, exit 0/1) run by CI on the published Windows exe; backup → restore round trip; performance check with 10.000 products / 100.000 invoices (POS scan, lists, reports within agreed times) |
+| Mon 04/01 | 11 | QA 3 – business acceptance: `docs/NghiemThu.md`, a Vietnamese acceptance script per business area (steps + expected figures) for the store to run; audit of every business rule in this roadmap against code and tests, gaps fixed; role × permission matrix test (Admin, Quản lý, Thu ngân, Thủ kho see exactly their menus/actions). **Tag `v1.0.0-rc1`** – CI builds the installer for the store to try on its own machine (printer, scanner, customer screen) |
+| Tue 05/01 | 12 | QA 4 – bug bash: edge cases (VND rounding, empty database, concurrent edits, very long names, Vietnamese input, closed shift mid-sale, power loss during checkout), error messages and logs reviewed; everything found fixed with a regression test |
+| Wed 06/01 | 13 | QA 5 – fixes from the store's trial of rc1 (reported as GitHub issues on this repo), re-run the full suite + smoke test; `v1.0.0-rc2` only if something changed |
+| Thu 07/01 | 14 | **Release v1.0.0** – version bump, README (install, default admin, features, architecture), user guide (`docs/HuongDanSuDung.md`), CHANGELOG release notes with known limitations, CI installer green, tag `v1.0.0`; daily runs stop |
 
-**Cut line** (dropped first, in this order, if the schedule slips): barcode labels → expiry alerts polish (2/2 shrinks to the Tồn kho tab only) → promotion combo type. Moved after v1.0 (backlog): banks missing from the VietQR list (needs an official BIN source).
+**Go-live criteria for v1.0.0** (all must hold, otherwise the release moves): build and every test green on Linux and Windows CI; smoke test passes on a fresh and an upgraded database; all reconciliation checks pass; no open bug that loses money, stock or data; every item of `docs/NghiemThu.md` passed by the store on rc1/rc2.
+
+Moved after v1.0 (backlog): banks missing from the VietQR list (needs an official BIN source).
 
 ## M1 – Foundation
 - [x] Solution layout, `Directory.Build.props`, `.editorconfig`, `.gitignore`
@@ -126,7 +132,10 @@ The project wraps up with release **v1.0.0 on Sunday 03/01/2027**. One daily run
 - [ ] Banks missing from the VietQR list (CIMB, Cake, Ubank, Timo, …) once their BINs are confirmed with an official source *(after v1.0)*
 - [ ] Barcode label printing for products without a manufacturer barcode (in-store codes, price labels)
 
-## M10 – Release v1.0 (03/01/2027)
-- [ ] Stabilisation day: end-to-end review of promotions, expiry and labels; bug fixes; migrations upgrade an old database cleanly
-- [ ] Version 1.0.0 (`Directory.Build.props`, installer), README and Vietnamese user guide (`docs/HuongDanSuDung.md`) final
-- [ ] Release notes in CHANGELOG, CI installer artifact green, git tag `v1.0.0`
+## M10 – Quality & release v1.0 (07/01/2027)
+- [ ] QA 1: end-to-end business-day tests on real SQLite with reconciliation checks (stock, lots, shift cash, revenue, debts, loyalty)
+- [ ] QA 2: `--smoke-test` start-up check in Windows CI (fresh + upgraded database, every screen resolved), backup/restore round trip, performance with 10.000 products / 100.000 invoices
+- [ ] QA 3: Vietnamese acceptance script `docs/NghiemThu.md`, business-rule audit, role × permission matrix test, tag `v1.0.0-rc1`
+- [ ] QA 4: bug bash (edge cases, error handling, logs) with regression tests
+- [ ] QA 5: fixes from the store's rc1 trial, full re-run
+- [ ] Version 1.0.0, README and user guide `docs/HuongDanSuDung.md`, release notes with known limitations, CI installer green, tag `v1.0.0`
