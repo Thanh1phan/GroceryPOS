@@ -9,7 +9,11 @@ namespace GroceryPOS.Application.Abstractions;
 /// </summary>
 public interface IProductImportExportService
 {
-    Task<byte[]> ExportAsync(IReadOnlyList<ProductListItem> products, CancellationToken cancellationToken = default);
+    /// <param name="unitCells">The "Đơn vị quy đổi" cell per product id (<see cref="ProductUnitsCell.Format"/>); missing = no packs.</param>
+    Task<byte[]> ExportAsync(
+        IReadOnlyList<ProductListItem> products,
+        IReadOnlyDictionary<int, string> unitCells,
+        CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<ProductImportRow>> ParseAsync(Stream xlsxFile, CancellationToken cancellationToken = default);
 }
@@ -18,6 +22,8 @@ public interface IProductImportExportService
 /// One parsed row of a product import sheet. Deliberately has no stock-quantity field: stock can never be
 /// set via import, matching <see cref="SaveProductRequest"/>.
 /// </summary>
+/// <param name="UnitsCell">The raw "Đơn vị quy đổi" cell (<see cref="ProductUnitsCell"/>); null when the column is
+/// missing or the cell is blank, meaning the product's packs are left as they are.</param>
 public sealed record ProductImportRow(
     int RowNumber,
     string Code,
@@ -29,4 +35,5 @@ public sealed record ProductImportRow(
     decimal SellPrice,
     decimal VatRate,
     decimal MinStockLevel,
-    bool IsActive);
+    bool IsActive,
+    string? UnitsCell = null);

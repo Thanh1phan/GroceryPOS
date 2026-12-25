@@ -13,8 +13,14 @@ internal sealed class FakeTranscoder : IProductImportExportService
 {
     public List<ProductImportRow> RowsToReturn { get; } = new();
 
-    public Task<byte[]> ExportAsync(IReadOnlyList<ProductListItem> products, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Array.Empty<byte>());
+    public IReadOnlyDictionary<int, string>? ExportedUnitCells { get; private set; }
+
+    public Task<byte[]> ExportAsync(
+        IReadOnlyList<ProductListItem> products, IReadOnlyDictionary<int, string> unitCells, CancellationToken cancellationToken = default)
+    {
+        ExportedUnitCells = unitCells;
+        return Task.FromResult(Array.Empty<byte>());
+    }
 
     public Task<IReadOnlyList<ProductImportRow>> ParseAsync(Stream xlsxFile, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<ProductImportRow>>(RowsToReturn);
@@ -41,7 +47,7 @@ public class ProductImportExportServiceTests
 
     private ProductService Products => new(_products, _categories, _priceHistory, _uow, _session, _audit, _clock);
 
-    private ProductImportExportService CreateSut() => new(Products, _products, _categories, _transcoder, _session, _audit, _uow);
+    private ProductImportExportService CreateSut() => new(Products, _products, new ProductUnitService(_products, _uow, _session, _audit), _categories, _transcoder, _session, _audit, _uow);
 
     private void SignIn(params string[] permissions) =>
         _session.SignIn(new UserSession(1, "admin", "Quản trị viên", SystemRoles.Admin, permissions.ToHashSet(), _clock.Now));
@@ -153,7 +159,7 @@ public class ProductImportPackReviewTests
 
     private ProductService Products => new(_products, _categories, new InMemoryPriceHistoryRepository(), _uow, _session, _audit, _clock);
 
-    private ProductImportExportService CreateSut() => new(Products, _products, _categories, _transcoder, _session, _audit, _uow);
+    private ProductImportExportService CreateSut() => new(Products, _products, new ProductUnitService(_products, _uow, _session, _audit), _categories, _transcoder, _session, _audit, _uow);
 
     private ProductImportRow Row(string code, decimal sell) =>
         new(2, code, null, "Bia Tiger", _category.Name, "lon", 12_500, sell, VatRate.Ten, 24, true);

@@ -43,9 +43,31 @@ public sealed class ImportSummaryBoard
     public int PackReviews => _summary.PackReviews;
 
     /// <summary>Sentence added to the headline when some packs need a new price; empty otherwise.</summary>
-    public string PackReviewNote => _summary.PackReviews == 0
-        ? string.Empty
-        : $"{N(_summary.PackReviews)} sản phẩm đổi giá lẻ nhưng giá lốc/thùng chưa đổi theo (dòng màu vàng) – mở Sản phẩm › Đơn vị quy đổi để xem lại.";
+    public string PackReviewNote
+    {
+        get
+        {
+            var afterPrice = _summary.Rows.Count(r => r.PackReview is { NeedsAttention: true });
+            var typed = _summary.Rows.Count(r => r.UnitsWarning is not null);
+            var notes = new List<string>();
+            if (afterPrice > 0)
+            {
+                notes.Add($"{N(afterPrice)} sản phẩm đổi giá lẻ nhưng giá lốc/thùng chưa đổi theo");
+            }
+
+            if (typed > 0)
+            {
+                notes.Add($"{N(typed)} sản phẩm có giá lốc/thùng vừa nhập bị lỗ hoặc đắt hơn mua lẻ");
+            }
+
+            return notes.Count == 0
+                ? string.Empty
+                : $"{string.Join(", ", notes)} (dòng màu vàng) – mở Sản phẩm › Đơn vị quy đổi để xem lại.";
+        }
+    }
+
+    /// <summary>Products whose packs (lốc, thùng…) were changed by the "Đơn vị quy đổi" column.</summary>
+    public int UnitsChanged => _summary.UnitsChanged;
 
     public (string Text, Tone Tone) Headline
     {
@@ -75,7 +97,8 @@ public sealed class ImportSummaryBoard
 
             if (_summary.Failed == 0)
             {
-                return ($"Đã nhập xong {N(done)} dòng: tạo mới {N(_summary.Created)}, cập nhật {N(_summary.Updated)}.", Tone.Success);
+                var units = _summary.UnitsChanged > 0 ? $" (đổi đơn vị quy đổi {N(_summary.UnitsChanged)} sản phẩm)" : string.Empty;
+                return ($"Đã nhập xong {N(done)} dòng: tạo mới {N(_summary.Created)}, cập nhật {N(_summary.Updated)}{units}.", Tone.Success);
             }
 
             if (done == 0)

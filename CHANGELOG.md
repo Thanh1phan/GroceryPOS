@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-25
+- **Đơn vị quy đổi in Excel**: Sản phẩm › Xuất Excel now writes a **Đơn vị quy đổi** column per product – `lốc:6:88000; thùng:24:340000:8934588012341` (name : how many base units : price of the whole pack [: barcode of the pack]), with a note on the header explaining it. Nhập Excel reads it back: packs are created or replaced, a blank cell keeps them as they are, `-` removes them all, an old file without the column changes nothing.
+- **Checked per row, before writing**: prices may be written `340000`, `340.000`, `340,000` or `340k`; a decimal price (`12,5`), a size outside 2–10.000, a name equal to the base unit, two packs of the same name or size, more than 4 packs, an invalid barcode or one already used by another product fails only that row with the reason – nothing of that row (not even its new base price) is saved.
+- **Permissions and checks as in the dialog**: a new pack or a changed pack size or price needs `prices.change` (otherwise the whole file is refused up front); changes are audited like Đơn vị quy đổi (giá thùng 340000 → 330000). A pack typed at a loss or dearer than buying singles is saved but shown in amber; the headline counts the products whose packs changed.
+- New pure `ProductUnitsCell` (Application.Catalog); `ProductImportRow.UnitsCell`, `ImportRowResult.UnitsChanged` / `UnitsWarning`; no migration needed.
+- 56 new tests (Domain 195, Application 691, Infrastructure 70, UI.Controls 465, Presentation 701 – all passing).
+
 ## 2026-12-24
 - **Xem lại giá lốc/thùng khi đổi giá lẻ**: saving a new selling price on Sản phẩm for a product sold by the pack re-checks every pack against the new price. If a pack is now dearer than buying the cans one by one, sells at or below cost, or got a much bigger discount than before (≥ 10 points after a rise), the app lists each pack ("1 thùng (24 lon) 340.000 ₫ = 14.167 ₫/lon, đắt hơn lẻ 1,2% (trước: rẻ hơn 5,6%)") and offers to open **Đơn vị quy đổi** right away – in red when a pack loses money.
 - **Suggested price**: after a big rise the line suggests the pack price that keeps the old discount, rounded to 1.000 ₫ (thùng 408.000 ₫ when a can goes 15.000 → 18.000 ₫). When every pack still looks fine, a toast just says the pack prices were kept.

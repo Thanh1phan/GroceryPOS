@@ -99,4 +99,26 @@ public sealed class ImportSummaryBoardTests
         Assert.Equal(Tone.Info, Assert.Single(board.Rows).Tone);
         Assert.Equal(string.Empty, board.PackReviewsText());
     }
+
+    [Fact]
+    public void Packs_changed_by_the_sheet_are_counted_and_packs_typed_at_a_loss_shown_in_amber()
+    {
+        var withUnits = new ImportRowResult(2, "BIA01", ImportRowOutcome.Updated, null) { UnitsChanged = true };
+        var atLoss = new ImportRowResult(3, "BIA02", ImportRowOutcome.Created, "Đã lưu đơn vị quy đổi, nhưng xem lại giá: thùng 299.000 ₫ không có lãi.")
+        {
+            UnitsChanged = true,
+            UnitsWarning = "Đã lưu đơn vị quy đổi, nhưng xem lại giá: thùng 299.000 ₫ không có lãi.",
+        };
+
+        var clean = new ImportSummaryBoard(Summary(withUnits));
+        Assert.Equal(("Đã nhập xong 1 dòng: tạo mới 0, cập nhật 1 (đổi đơn vị quy đổi 1 sản phẩm).", Tone.Success), clean.Headline);
+
+        var board = new ImportSummaryBoard(Summary(withUnits, atLoss));
+        Assert.Equal(Tone.Warning, board.Headline.Tone);
+        Assert.Contains("1 sản phẩm có giá lốc/thùng vừa nhập bị lỗ hoặc đắt hơn mua lẻ", board.Headline.Text);
+        Assert.DoesNotContain("đổi giá lẻ", board.Headline.Text);
+        Assert.Equal("BIA02", board.Rows[0].Code);
+        Assert.Equal(Tone.Warning, board.Rows[0].Tone);
+        Assert.Contains("Dòng 3 · BIA02: Đã lưu đơn vị quy đổi", board.PackReviewsText());
+    }
 }

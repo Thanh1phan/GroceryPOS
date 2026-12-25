@@ -14,12 +14,18 @@ internal sealed class ClosedXmlProductImportExportService : IProductImportExport
 {
     private static readonly string[] Headers =
     {
-        "Mã", "Tên", "Mã vạch", "Danh mục", "Đơn vị", "Giá vốn", "Giá bán", "Thuế VAT (%)", "Tồn kho", "Mức tồn tối thiểu", "Đang bán",
+        "Mã", "Tên", "Mã vạch", "Danh mục", "Đơn vị", "Giá vốn", "Giá bán", "Thuế VAT (%)", "Tồn kho", "Mức tồn tối thiểu", "Đang bán", UnitsHeader,
     };
 
-    public Task<byte[]> ExportAsync(IReadOnlyList<ProductListItem> products, CancellationToken cancellationToken = default)
+    private const string UnitsHeader = "Đơn vị quy đổi";
+
+    public Task<byte[]> ExportAsync(
+        IReadOnlyList<ProductListItem> products,
+        IReadOnlyDictionary<int, string> unitCells,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(products);
+        ArgumentNullException.ThrowIfNull(unitCells);
 
         using var workbook = new XLWorkbook();
         var sheet = workbook.Worksheets.Add("Sản phẩm");
@@ -45,9 +51,13 @@ internal sealed class ClosedXmlProductImportExportService : IProductImportExport
             sheet.Cell(row, 9).Value = product.StockQuantity;
             sheet.Cell(row, 10).Value = product.MinStockLevel;
             sheet.Cell(row, 11).Value = product.IsActive;
+            sheet.Cell(row, 12).Value = unitCells.GetValueOrDefault(product.Id, string.Empty);
             row++;
         }
 
+        sheet.Cell(1, 12).CreateComment().AddText(
+            $"Mỗi đơn vị: tên:số lượng:giá bán[:mã vạch], cách nhau bằng dấu ;\nVí dụ: {ProductUnitsCell.Example}\n" +
+            $"Để trống = giữ nguyên, \"{ProductUnitsCell.ClearMarker}\" = bỏ hết đơn vị quy đổi.");
         sheet.Columns().AdjustToContents();
 
         using var stream = new MemoryStream();
@@ -86,6 +96,7 @@ internal sealed class ClosedXmlProductImportExportService : IProductImportExport
         var barcodeColumn = columns.GetValueOrDefault("Mã vạch");
         var minStockColumn = columns.GetValueOrDefault("Mức tồn tối thiểu");
         var activeColumn = columns.GetValueOrDefault("Đang bán");
+        var unitsColumn = columns.GetValueOrDefault(UnitsHeader);
 
         var rows = new List<ProductImportRow>();
         foreach (var row in sheet.RowsUsed().Skip(1))
@@ -97,6 +108,7 @@ internal sealed class ClosedXmlProductImportExportService : IProductImportExport
             }
 
             var barcode = barcodeColumn > 0 ? row.Cell(barcodeColumn).GetString().Trim() : string.Empty;
+            var units = unitsColumn > 0 ? row.Cell(unitsColumn).GetString().Trim() : string.Empty;
             rows.Add(new ProductImportRow(
                 row.RowNumber(),
                 code,
@@ -108,7 +120,8 @@ internal sealed class ClosedXmlProductImportExportService : IProductImportExport
                 ReadDecimal(row.Cell(sellColumn)),
                 ReadDecimal(row.Cell(vatColumn)),
                 minStockColumn > 0 ? ReadDecimal(row.Cell(minStockColumn)) : 0,
-                activeColumn == 0 || ReadBool(row.Cell(activeColumn))));
+                activeColumn == 0 || ReadBool(row.Cell(activeColumn)),
+                units.Length == 0 ? null : units));
         }
 
         return Task.FromResult<IReadOnlyList<ProductImportRow>>(rows);
