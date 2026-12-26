@@ -35,6 +35,7 @@ internal sealed class ReturnScreen : BaseUserControl, IReturnView
     private readonly ModernDataGrid _grid;
     private readonly ModernButton[] _lineButtons;
     private readonly ModernButton _restock;
+    private readonly ModernButton _unit;
     private readonly ModernButton _returnAll;
     private readonly ModernButton _clear;
 
@@ -94,9 +95,10 @@ internal sealed class ReturnScreen : BaseUserControl, IReturnView
         _grid.AddTextColumn("Line.ProductName", "Tên sản phẩm");
         _grid.AddTextColumn("Line.Unit", "ĐVT", width: 64);
         _grid.AddNumberColumn("Line.SoldQuantity", "Đã mua", width: 80, decimals: 3);
-        _grid.AddNumberColumn("Line.ReturnedQuantity", "Đã trả", width: 80, decimals: 3);
+        _grid.AddTextColumn(nameof(ReturnSheetLine.ReturnedText), "Đã trả", width: 100);
         _grid.AddMoneyColumn("Line.UnitRefund", "Giá trả/ĐV", width: 110);
         _grid.AddNumberColumn(nameof(ReturnSheetLine.Quantity), "SL trả", width: 80, decimals: 3);
+        _grid.AddTextColumn(nameof(ReturnSheetLine.ReturnUnit), "ĐV trả", width: 70);
         _grid.AddMoneyColumn(nameof(ReturnSheetLine.Refund), "Hoàn tiền", width: 120);
         _grid.AddTextColumn(nameof(ReturnSheetLine.HandlingText), "Xử lý", width: 130);
         foreach (DataGridViewColumn column in _grid.Columns)
@@ -114,7 +116,9 @@ internal sealed class ReturnScreen : BaseUserControl, IReturnView
         var quantity = ToolbarButton("Số lượng (F4)", Glyphs.Edit, (_, _) => _presenter.EditQuantity(SelectedLine));
         _restock = ToolbarButton("Nhập lại kho (F6)", Glyphs.Warning, (_, _) => _presenter.ToggleRestock(SelectedLine));
         _restock.Text = "Hàng hỏng (F6)"; // sized for the longer caption, which it shows on a damaged line
-        _lineButtons = [plus, minus, all, quantity, _restock];
+        _unit = ToolbarButton("Trả theo thùng (Ctrl+U)", Glyphs.Edit, (_, _) => _presenter.ToggleUnit(SelectedLine));
+        _unit.Text = ReturnLineActions.DefaultUnitCaption;
+        _lineButtons = [plus, minus, all, quantity, _restock, _unit];
         _returnAll = ToolbarButton("Trả cả hóa đơn (F7)", Glyphs.Return, (_, _) => _presenter.ReturnAll());
         _clear = ToolbarButton("Bỏ chọn", Glyphs.Clear, (_, _) => _presenter.ClearPicks());
         _clear.Variant = ButtonVariant.Ghost;
@@ -258,6 +262,9 @@ internal sealed class ReturnScreen : BaseUserControl, IReturnView
             case Keys.F6:
                 _presenter.ToggleRestock(SelectedLine);
                 return true;
+            case Keys.Control | Keys.U:
+                _presenter.ToggleUnit(SelectedLine);
+                return true;
             case Keys.F7:
                 _presenter.ReturnAll();
                 return true;
@@ -290,6 +297,8 @@ internal sealed class ReturnScreen : BaseUserControl, IReturnView
         }
 
         _restock.Text = actions.RestockCaption;
+        _unit.Enabled = actions.CanSwitchUnit;
+        _unit.Text = actions.UnitCaption;
     }
 
     private void OnCellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)

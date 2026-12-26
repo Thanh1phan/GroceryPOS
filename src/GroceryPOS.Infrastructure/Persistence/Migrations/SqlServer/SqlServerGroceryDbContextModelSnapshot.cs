@@ -1252,7 +1252,7 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)");
 
-                    b.Property<decimal>("ReturnedQuantity")
+                    b.Property<decimal>("ReturnedBaseQuantity")
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)");
 

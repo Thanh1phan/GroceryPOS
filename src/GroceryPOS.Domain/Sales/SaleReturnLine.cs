@@ -10,16 +10,23 @@ public sealed class SaleReturnLine : Entity
     {
     }
 
-    internal SaleReturnLine(SaleLine line, decimal quantity, decimal refundAmount, bool restock)
+    /// <param name="baseUnit">
+    /// Set when single base units are returned from a line sold by the pack: the return line is then recorded in the
+    /// base unit (factor 1) at the cost of one base unit.
+    /// </param>
+    internal SaleReturnLine(SaleLine line, decimal quantity, decimal refundAmount, bool restock, string? baseUnit = null)
     {
+        var inBaseUnit = !string.IsNullOrWhiteSpace(baseUnit) && line.UnitFactor > 1;
         SaleLineId = line.Id;
         ProductId = line.ProductId;
         ProductCode = line.ProductCode;
         ProductName = line.ProductName;
-        Unit = line.Unit;
-        UnitFactor = line.UnitFactor;
+        Unit = inBaseUnit ? baseUnit!.Trim() : line.Unit;
+        UnitFactor = inBaseUnit ? 1 : line.UnitFactor;
         VatRate = line.VatRate;
-        UnitCost = line.UnitCost;
+        UnitCost = inBaseUnit
+            ? Math.Round(line.UnitCost / line.UnitFactor, SaleLine.QuantityDecimals, MidpointRounding.AwayFromZero)
+            : line.UnitCost;
         Quantity = Math.Round(quantity, SaleLine.QuantityDecimals, MidpointRounding.AwayFromZero);
         RefundAmount = refundAmount;
         Restock = restock;

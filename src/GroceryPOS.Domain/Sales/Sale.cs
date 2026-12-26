@@ -108,7 +108,7 @@ public sealed class Sale : AuditableEntity
     /// <summary>Total refunded through customer returns.</summary>
     public decimal RefundedTotal => _lines.Sum(l => l.RefundedAmount);
 
-    public bool HasReturns => _lines.Any(l => l.ReturnedQuantity > 0);
+    public bool HasReturns => _lines.Any(l => l.ReturnedBaseQuantity > 0);
 
     public bool IsFullyReturned => _lines.Count > 0 && _lines.All(l => l.IsFullyReturned);
 
@@ -373,7 +373,7 @@ public sealed class Sale : AuditableEntity
     /// are given back only when the whole invoice has been returned.
     /// </summary>
     internal (IReadOnlyList<decimal> Refunds, int PointsReversed, int PointsRestored) RegisterReturn(
-        IReadOnlyList<(SaleLine Line, decimal Quantity)> items)
+        IReadOnlyList<(SaleLine Line, decimal Quantity, string? BaseUnit)> items)
     {
         if (Status != SaleStatus.Completed)
         {
@@ -388,7 +388,7 @@ public sealed class Sale : AuditableEntity
         }
 
         // Check every item before touching any line, so a rejected return changes nothing.
-        foreach (var (line, _) in items)
+        foreach (var (line, _, _) in items)
         {
             EnsureOwned(line);
         }
@@ -398,12 +398,8 @@ public sealed class Sale : AuditableEntity
             throw new DomainException("return.duplicate", $"\"{duplicate.Key.ProductName}\" bị chọn trả nhiều lần.");
         }
 
-        foreach (var (line, quantity) in items)
-        {
-            line.EnsureReturnable(quantity);
-        }
-
-        var refunds = items.Select(i => i.Line.RegisterReturn(i.Quantity)).ToList();
+        var baseQuantities = items.Select(i => i.Line.EnsureReturnable(i.Quantity, i.BaseUnit)).ToList();
+        var refunds = items.Select((i, index) => i.Line.RegisterReturnBase(baseQuantities[index])).ToList();
 
         var fullyReturned = IsFullyReturned;
         var targetReversed = fullyReturned || Total == 0

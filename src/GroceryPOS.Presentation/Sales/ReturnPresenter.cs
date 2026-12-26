@@ -144,26 +144,53 @@ public sealed class ReturnPresenter : Presenter<IReturnView>
         s.SetRestock(l.SaleLineId, !l.Restock);
     });
 
-    /// <summary>F4 / Enter on a line: quantity prompt, capped at what is still returnable.</summary>
+    /// <summary>
+    /// F4 / Enter on a line: quantity prompt in the line's current unit (thùng, or lon after Ctrl+U), capped at what is
+    /// still returnable.
+    /// </summary>
     public void EditQuantity(ReturnSheetLine? line) => Edit(line, (s, l) =>
     {
-        var remaining = l.Line.RemainingQuantity;
+        var unit = l.ReturnUnit;
+        var remaining = l.MaxQuantity;
         var start = l.IsSelected ? l.Quantity : remaining;
+        var hint = l.Line.CanReturnInBaseUnit ? $" ({l.RemainingText}) – Ctrl+U để trả theo {(l.InBaseUnit ? l.Line.Unit : l.Line.BaseUnit)}" : string.Empty;
         var quantity = View.AskQuantity(
-            $"{l.Line.ProductName} – còn trả được {Qty(remaining)} {l.Line.Unit}",
-            l.Line.Unit,
+            $"{l.Line.ProductName} – còn trả được {Qty(remaining)} {unit}{hint}",
+            unit,
             start);
-        if (quantity is not { } value || !ReferenceEquals(s, _sheet))
+        if (quantity is not { } value || !ReferenceEquals(s, _sheet) || !ReferenceEquals(s.LineOf(l.SaleLineId), l))
         {
             return;
         }
 
         if (value > remaining)
         {
-            View.ShowStatus($"Chỉ còn trả được tối đa {Qty(remaining)} {l.Line.Unit}.", Tone.Warning);
+            View.ShowStatus($"Chỉ còn trả được tối đa {Qty(remaining)} {unit}.", Tone.Warning);
         }
 
         s.SetQuantity(l.SaleLineId, value);
+        if (l.IsSelected && l.InBaseUnit && unit != l.ReturnUnit)
+        {
+            View.ShowStatus(
+                $"Không tròn {l.Line.Unit} nên đã ghi {Qty(l.Quantity)} {l.ReturnUnit} (1 {l.Line.Unit} = {l.Line.UnitFactor} {l.Line.BaseUnit}).",
+                Tone.Muted);
+        }
+    });
+
+    /// <summary>Ctrl+U / Đổi đơn vị: returns single base units (lon) from a line sold by the pack (thùng), or back.</summary>
+    public void ToggleUnit(ReturnSheetLine? line) => Edit(line, (s, l) =>
+    {
+        if (!l.Line.CanReturnInBaseUnit)
+        {
+            View.Beep();
+            View.ShowStatus($"\"{l.Line.ProductName}\" bán theo {l.Line.Unit}, không có đơn vị lẻ để đổi.", Tone.Warning);
+            return;
+        }
+
+        var note = s.ToggleUnit(l.SaleLineId);
+        View.ShowStatus(
+            note ?? $"\"{l.Line.ProductName}\" trả theo {l.ReturnUnit} – còn trả được {Qty(l.MaxQuantity)} {l.ReturnUnit}.",
+            note is null ? Tone.Muted : Tone.Warning);
     });
 
     /// <summary>F7: every remaining unit of the invoice.</summary>

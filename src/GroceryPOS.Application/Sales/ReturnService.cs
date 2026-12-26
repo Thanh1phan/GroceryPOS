@@ -105,6 +105,7 @@ public sealed class ReturnService : IReturnService
         }
 
         var withinWindow = IsWithinWindow(sale);
+        var baseUnits = await BaseUnitsAsync(sale.Lines, cancellationToken);
         var lines = sale.Lines
             .Select(l => new ReturnableLineDto(
                 l.Id,
@@ -116,7 +117,10 @@ public sealed class ReturnService : IReturnService
                 l.ReturnedQuantity,
                 l.RemainingQuantity,
                 l.FinalAmount,
-                l.FinalAmount - l.RefundedAmount))
+                l.FinalAmount - l.RefundedAmount,
+                l.UnitFactor,
+                baseUnits.GetValueOrDefault(l.ProductId),
+                l.RemainingBaseQuantity))
             .ToList();
 
         return new ReturnableSaleDto(
@@ -167,7 +171,7 @@ public sealed class ReturnService : IReturnService
             return ReturnErrors.WindowExpired(_options.ReturnWindowDays);
         }
 
-        var returnItems = new List<ReturnItem>(items.Count);
+        var picked = new List<(ReturnLineInput Input, SaleLine Line)>(items.Count);
         foreach (var item in items)
         {
             var line = sale.Lines.FirstOrDefault(l => l.Id == item.SaleLineId);
@@ -176,7 +180,22 @@ public sealed class ReturnService : IReturnService
                 return ReturnErrors.LineNotFound(item.SaleLineId);
             }
 
-            returnItems.Add(new ReturnItem(line, item.Quantity, item.Restock));
+            picked.Add((item, line));
+        }
+
+        // Single cans from a case are recorded in the product's base unit; its name comes from the catalogue.
+        var byBaseUnit = picked.Where(p => p.Input.InBaseUnit && p.Line.UnitFactor > 1).Select(p => p.Line).ToList();
+        var baseUnits = await BaseUnitsAsync(byBaseUnit, cancellationToken);
+        var returnItems = new List<ReturnItem>(picked.Count);
+        foreach (var (item, line) in picked)
+        {
+            string? baseUnit = null;
+            if (item.InBaseUnit && line.UnitFactor > 1 && !baseUnits.TryGetValue(line.ProductId, out baseUnit))
+            {
+                return ReturnErrors.BaseUnitUnknown(line.ProductName, line.Unit);
+            }
+
+            returnItems.Add(new ReturnItem(line, item.Quantity, item.Restock, baseUnit));
         }
 
         var customer = sale.CustomerId is { } customerId
@@ -189,7 +208,7 @@ public sealed class ReturnService : IReturnService
             : 0m;
 
         // Cash comes out of the drawer, so it must land in an open shift's count (like checkout).
-        var estimatedMoneyRefund = returnItems.Sum(i => i.Line.RefundFor(i.Quantity)) - maxDebtOffset;
+        var estimatedMoneyRefund = returnItems.Sum(i => i.Line.RefundFor(i.Quantity, i.InBaseUnit)) - maxDebtOffset;
         if (request.RefundMethod == PaymentMethod.Cash && estimatedMoneyRefund > 0 && _options.RequireOpenShift && _shifts is not null
             && await _shifts.GetOpenByUserAsync(session.UserId, cancellationToken) is null)
         {
@@ -291,6 +310,21 @@ public sealed class ReturnService : IReturnService
         return returns
             .Select(r => new SaleReturnSummaryDto(r.Id, r.Code, r.ReturnedAt, r.RefundTotal, r.RefundMethod, r.Reason, r.Lines.Count))
             .ToList();
+    }
+
+    /// <summary>Base unit names (lon) of the products sold by the pack on <paramref name="lines"/>, by product id.</summary>
+    private async Task<Dictionary<int, string>> BaseUnitsAsync(IEnumerable<SaleLine> lines, CancellationToken cancellationToken)
+    {
+        var ids = lines.Where(l => l.UnitFactor > 1).Select(l => l.ProductId).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return new Dictionary<int, string>();
+        }
+
+        var products = await _products.GetByIdsAsync(ids, cancellationToken);
+        return products
+            .Where(p => !string.IsNullOrWhiteSpace(p.Unit))
+            .ToDictionary(p => p.Id, p => p.Unit);
     }
 
     private Error? Authorize()

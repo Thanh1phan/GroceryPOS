@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-26
+- **Trả lẻ lon từ thùng** on Trả hàng: on an invoice line sold by the thùng / lốc, **Ctrl+U** (button "Trả theo lon") switches the pick to the base unit – 5 lon from a sale of 2 thùng refund 5/48 of the line (70.833 ₫ of 680.000 ₫), put exactly 5 lon back into stock at the cost of one can, and the refund slip says "5 lon". Ctrl+U again goes back to thùng, keeping whole cases and saying which loose cans were dropped.
+- **Exact in every order**: the invoice line now counts what came back in base units (migration `TrackSaleReturnsInBaseUnits`, SQLite + SQL Server; earlier returns typed as 0,042 thùng become 1 lon). Cans and cases returned in turns refund the line to the đồng, restock every can once, and the redeemed points come back with the last can. The "Đã trả" column shows "1 thùng 5 lon"; asking for more than is left names what is left ("tối đa 19 lon", "1 thùng và 5 đơn vị lẻ").
+- **No more fractions of a case**: typing ½ thùng records 12 lon (with a note), +1 or Space past the whole cases left picks the cans left, and a pick carried over after a reload is cut to what another counter left, in the same unit. A product no longer in the catalogue is returned by the case only.
+- `ReturnItem.BaseUnit`, `ReturnLineInput.InBaseUnit`, `ReturnableLineDto.UnitFactor` / `BaseUnit` / `RemainingBaseQuantity`, `ReturnSheet.ToggleUnit`, `ReturnPresenter.ToggleUnit`; closes the unit-conversion item.
+- 37 new tests (Domain 208, Application 708, Infrastructure 72, UI.Controls 465, Presentation 706 – all passing).
+
 ## 2026-12-25
 - **Đơn vị quy đổi in Excel**: Sản phẩm › Xuất Excel now writes a **Đơn vị quy đổi** column per product – `lốc:6:88000; thùng:24:340000:8934588012341` (name : how many base units : price of the whole pack [: barcode of the pack]), with a note on the header explaining it. Nhập Excel reads it back: packs are created or replaced, a blank cell keeps them as they are, `-` removes them all, an old file without the column changes nothing.
 - **Checked per row, before writing**: prices may be written `340000`, `340.000`, `340,000` or `340k`; a decimal price (`12,5`), a size outside 2–10.000, a name equal to the base unit, two packs of the same name or size, more than 4 packs, an invalid barcode or one already used by another product fails only that row with the reason – nothing of that row (not even its new base price) is saved.

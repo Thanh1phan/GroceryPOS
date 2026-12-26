@@ -2,8 +2,16 @@ using GroceryPOS.Domain.Common;
 
 namespace GroceryPOS.Domain.Sales;
 
-/// <summary>Quantity of one invoice line the customer brings back, and whether it can be put back on the shelf.</summary>
-public sealed record ReturnItem(SaleLine Line, decimal Quantity, bool Restock = true);
+/// <summary>
+/// Quantity of one invoice line the customer brings back, and whether it can be put back on the shelf. When
+/// <paramref name="BaseUnit"/> is given for a line sold by the pack, <paramref name="Quantity"/> counts single base
+/// units (3 lon out of a thùng of 24) and the return line is recorded in that unit.
+/// </summary>
+public sealed record ReturnItem(SaleLine Line, decimal Quantity, bool Restock = true, string? BaseUnit = null)
+{
+    /// <summary>Whether single base units are returned from a line sold by the pack.</summary>
+    public bool InBaseUnit => !string.IsNullOrWhiteSpace(BaseUnit) && Line.UnitFactor > 1;
+}
 
 /// <summary>
 /// Customer return (phiếu trả hàng) against a completed invoice. Each line refunds its share of the
@@ -93,11 +101,11 @@ public sealed class SaleReturn : AuditableEntity
 
         // Constructor validates the header before the sale is touched.
         var result = new SaleReturn(code, sale, userId, returnedAt, reason, refundMethod);
-        var (refunds, reversed, restored) = sale.RegisterReturn(items.Select(i => (i.Line, i.Quantity)).ToList());
+        var (refunds, reversed, restored) = sale.RegisterReturn(items.Select(i => (i.Line, i.Quantity, i.InBaseUnit ? i.BaseUnit : null)).ToList());
 
         for (var i = 0; i < items.Count; i++)
         {
-            result._lines.Add(new SaleReturnLine(items[i].Line, items[i].Quantity, refunds[i], items[i].Restock));
+            result._lines.Add(new SaleReturnLine(items[i].Line, items[i].Quantity, refunds[i], items[i].Restock, items[i].InBaseUnit ? items[i].BaseUnit : null));
         }
 
         // An invoice sold on account is refunded first by cancelling what is still owed on it (capped by the

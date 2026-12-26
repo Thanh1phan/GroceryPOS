@@ -447,4 +447,94 @@ public sealed class ReturnPresenterTests
         Assert.Equal(shown, view.Sheets.Count);
         Assert.Null(presenter.Sheet);
     }
+
+    private static ReturnableSaleDto CaseSale(decimal returnedCans = 0) => new(
+        3, "HD261226-0003", new DateTimeOffset(2026, 12, 26, 8, 15, 0, Vn), null, null, 680_000, 0, 0, 0, true, true,
+        [
+            new ReturnableLineDto(31, 1, "BIA01", "Bia Tiger", "thùng", 2, returnedCans / 24, (48 - returnedCans) / 24,
+                680_000, Math.Round(680_000m * (48 - returnedCans) / 48), 24, "lon", 48 - returnedCans),
+            Line(32, "MI01", 2),
+        ]);
+
+    private static async Task<(TestHost Host, ReturnPresenter Presenter, FakeReturnView View)> CreateCaseLoadedAsync(decimal returnedCans = 0)
+    {
+        var (host, presenter, view) = Create();
+        host.Returns.Sales["HD261226-0003"] = CaseSale(returnedCans);
+        await presenter.StartAsync();
+        await presenter.LoadInvoiceAsync("HD261226-0003");
+        return (host, presenter, view);
+    }
+
+    [Fact]
+    public async Task Ctrl_U_returns_cans_from_a_case_line_and_says_so()
+    {
+        var (_, presenter, view) = await CreateCaseLoadedAsync();
+        var beer = presenter.Sheet!.Lines[0];
+        Assert.Contains("Ctrl+U trả lẻ", view.Status.Text);
+        Assert.Equal((true, "Trả theo lon (Ctrl+U)"), (presenter.ActionsFor(beer).CanSwitchUnit, presenter.ActionsFor(beer).UnitCaption));
+
+        presenter.ToggleUnit(beer);
+
+        Assert.True(beer.InBaseUnit);
+        Assert.Equal(("\"Bia Tiger\" trả theo lon – còn trả được 48 lon.", Tone.Muted), view.Status);
+        Assert.Equal("Trả theo thùng (Ctrl+U)", presenter.ActionsFor(beer).UnitCaption);
+    }
+
+    [Fact]
+    public async Task Ctrl_U_on_a_line_without_packs_beeps_and_is_disabled()
+    {
+        var (_, presenter, view) = await CreateCaseLoadedAsync();
+        var noodles = presenter.Sheet!.Lines[1];
+
+        presenter.ToggleUnit(noodles);
+
+        Assert.Equal(1, view.Beeps);
+        Assert.Equal(Tone.Warning, view.Status.Tone);
+        Assert.False(presenter.ActionsFor(noodles).CanSwitchUnit);
+        Assert.Equal(ReturnLineActions.DefaultUnitCaption, presenter.ActionsFor(noodles).UnitCaption);
+    }
+
+    [Fact]
+    public async Task The_quantity_prompt_asks_in_cans_after_Ctrl_U_and_the_refund_follows()
+    {
+        var (_, presenter, view) = await CreateCaseLoadedAsync(returnedCans: 19);
+        var beer = presenter.Sheet!.Lines[0];
+        presenter.ToggleUnit(beer);
+        view.QuantityAnswer = 5;
+
+        presenter.EditQuantity(beer);
+
+        Assert.Equal("Bia Tiger – còn trả được 29 lon (1 thùng 5 lon) – Ctrl+U để trả theo thùng|lon|29", view.QuantityPrompts[^1]);
+        Assert.Equal((true, 5m), (beer.InBaseUnit, beer.Quantity));
+        Assert.Equal(70_833m, beer.Refund);
+        Assert.Equal("70.833 ₫", view.State.Refund.Replace('\u00A0', ' '));
+    }
+
+    [Fact]
+    public async Task Half_a_case_typed_in_the_prompt_is_recorded_as_cans_with_a_note()
+    {
+        var (_, presenter, view) = await CreateCaseLoadedAsync();
+        var beer = presenter.Sheet!.Lines[0];
+        view.QuantityAnswer = 0.5m;
+
+        presenter.EditQuantity(beer);
+
+        Assert.Equal((true, 12m), (beer.InBaseUnit, beer.Quantity));
+        Assert.Equal(("Không tròn thùng nên đã ghi 12 lon (1 thùng = 24 lon).", Tone.Muted), view.Status);
+    }
+
+    [Fact]
+    public async Task Refunding_cans_sends_the_base_unit_flag_to_the_service()
+    {
+        var (host, presenter, view) = await CreateCaseLoadedAsync();
+        var beer = presenter.Sheet!.Lines[0];
+        presenter.ToggleUnit(beer);
+        presenter.Sheet.SetQuantity(beer.SaleLineId, 3);
+        presenter.SetReason("Lon móp");
+
+        await presenter.SubmitAsync();
+
+        var request = Assert.Single(host.Returns.Created);
+        Assert.Equal(new ReturnLineInput(31, 3, true, true), Assert.Single(request.Lines));
+    }
 }

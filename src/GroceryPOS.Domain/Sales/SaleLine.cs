@@ -57,8 +57,11 @@ public sealed class SaleLine : Entity
     /// <summary>Share of the invoice-level discount (and points redemption) allocated to this line at completion.</summary>
     public decimal AllocatedDiscount { get; private set; }
 
-    /// <summary>Quantity already taken back through customer returns (phiếu trả hàng).</summary>
-    public decimal ReturnedQuantity { get; private set; }
+    /// <summary>
+    /// Base units already taken back through customer returns (phiếu trả hàng). Kept in the base unit so a single
+    /// can returned from a case sold by the case is recorded exactly (1 lon, not 0,042 thùng).
+    /// </summary>
+    public decimal ReturnedBaseQuantity { get; private set; }
 
     /// <summary>Amount already refunded for this line through customer returns.</summary>
     public decimal RefundedAmount { get; private set; }
@@ -66,9 +69,16 @@ public sealed class SaleLine : Entity
     /// <summary>Quantity in the product's base unit: what leaves the stock.</summary>
     public decimal BaseQuantity => ProductUnit.ToBaseQuantity(Quantity, UnitFactor);
 
-    public decimal RemainingQuantity => Quantity - ReturnedQuantity;
+    /// <summary>Returned quantity in <see cref="Unit"/> (a fraction when single base units came back from a pack).</summary>
+    public decimal ReturnedQuantity => UnitFactor == 1 ? ReturnedBaseQuantity : ReturnedBaseQuantity / UnitFactor;
 
-    public bool IsFullyReturned => ReturnedQuantity >= Quantity;
+    /// <summary>Base units that may still be returned.</summary>
+    public decimal RemainingBaseQuantity => Math.Max(0, BaseQuantity - ReturnedBaseQuantity);
+
+    /// <summary>What may still be returned, in <see cref="Unit"/> (a fraction when part of a pack came back).</summary>
+    public decimal RemainingQuantity => UnitFactor == 1 ? RemainingBaseQuantity : RemainingBaseQuantity / UnitFactor;
+
+    public bool IsFullyReturned => ReturnedBaseQuantity >= BaseQuantity;
 
     /// <summary>Price × quantity, rounded to whole đồng.</summary>
     public decimal GrossAmount => Money.Round(UnitPrice * Quantity);
@@ -105,49 +115,83 @@ public sealed class SaleLine : Entity
     }
 
     /// <summary>
-    /// Refund for returning <paramref name="quantity"/> units: the share of <see cref="FinalAmount"/>
-    /// (so line, invoice and points discounts are honoured). Returning the last remaining units refunds
-    /// exactly what is left, so a fully returned line always refunds its final amount to the đồng.
+    /// Refund for returning <paramref name="quantity"/> (in <see cref="Unit"/>, or in the base unit when
+    /// <paramref name="inBaseUnit"/>): the share of <see cref="FinalAmount"/> (so line, invoice and points discounts are
+    /// honoured). Returning the last remaining units refunds exactly what is left, so a fully returned line always
+    /// refunds its final amount to the đồng.
     /// </summary>
-    public decimal RefundFor(decimal quantity)
+    public decimal RefundFor(decimal quantity, bool inBaseUnit = false) => RefundForBase(ToReturnBase(quantity, inBaseUnit));
+
+    /// <summary>Refund for returning <paramref name="baseQuantity"/> base units.</summary>
+    public decimal RefundForBase(decimal baseQuantity)
     {
         var remainingRefund = FinalAmount - RefundedAmount;
-        if (quantity >= RemainingQuantity)
+        if (baseQuantity >= RemainingBaseQuantity)
         {
             return remainingRefund;
         }
 
-        return Math.Min(remainingRefund, Money.Round(FinalAmount * quantity / Quantity));
+        return BaseQuantity == 0 ? 0 : Math.Min(remainingRefund, Money.Round(FinalAmount * baseQuantity / BaseQuantity));
     }
 
-    internal decimal RegisterReturn(decimal quantity)
+    /// <summary>Records a validated return of <paramref name="baseQuantity"/> base units and returns its refund.</summary>
+    internal decimal RegisterReturnBase(decimal baseQuantity)
     {
-        var rounded = EnsureReturnable(quantity);
-        var refund = RefundFor(rounded);
-        ReturnedQuantity += rounded;
+        var refund = RefundForBase(baseQuantity);
+        ReturnedBaseQuantity += baseQuantity;
         RefundedAmount += refund;
         return refund;
     }
 
-    /// <summary>Validates a return quantity and returns it rounded to <see cref="QuantityDecimals"/>.</summary>
-    internal decimal EnsureReturnable(decimal quantity)
+    /// <summary>
+    /// Validates a return quantity (in <see cref="Unit"/>, or in the base unit when <paramref name="baseUnit"/> is given)
+    /// and returns it in base units, rounded to <see cref="QuantityDecimals"/>.
+    /// </summary>
+    /// <param name="baseUnit">Name of the product's base unit when single units are returned from a pack (lon from a thùng).</param>
+    internal decimal EnsureReturnable(decimal quantity, string? baseUnit = null)
     {
+        var inBaseUnit = !string.IsNullOrWhiteSpace(baseUnit) && UnitFactor > 1;
         var rounded = Math.Round(quantity, QuantityDecimals, MidpointRounding.AwayFromZero);
         if (rounded <= 0)
         {
             throw new DomainException("return.quantity", "Số lượng trả phải lớn hơn 0.");
         }
 
-        if (rounded > RemainingQuantity)
+        var baseQuantity = ToReturnBase(rounded, inBaseUnit);
+        if (baseQuantity > RemainingBaseQuantity)
         {
-            throw new DomainException(
-                "return.quantity",
-                RemainingQuantity == 0
-                    ? $"\"{ProductName}\" đã được trả hết."
-                    : $"\"{ProductName}\" chỉ còn có thể trả tối đa {RemainingQuantity.ToString("0.###", CultureInfo.InvariantCulture)} {Unit}.");
+            throw new DomainException("return.quantity", RemainingBaseQuantity == 0
+                ? $"\"{ProductName}\" đã được trả hết."
+                : $"\"{ProductName}\" chỉ còn có thể trả tối đa {DescribeRemaining(inBaseUnit ? baseUnit : null)}.");
         }
 
-        return rounded;
+        return baseQuantity;
+    }
+
+    /// <summary>Converts a return quantity to base units (rounded to <see cref="QuantityDecimals"/>).</summary>
+    public decimal ToReturnBase(decimal quantity, bool inBaseUnit) =>
+        inBaseUnit || UnitFactor == 1
+            ? Math.Round(quantity, QuantityDecimals, MidpointRounding.AwayFromZero)
+            : ProductUnit.ToBaseQuantity(Math.Round(quantity, QuantityDecimals, MidpointRounding.AwayFromZero), UnitFactor);
+
+    private string DescribeRemaining(string? baseUnit)
+    {
+        static string Qty(decimal value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+        if (baseUnit is not null)
+        {
+            return $"{Qty(RemainingBaseQuantity)} {baseUnit}";
+        }
+
+        if (UnitFactor == 1 || RemainingBaseQuantity % UnitFactor == 0)
+        {
+            return $"{Qty(RemainingQuantity)} {Unit}";
+        }
+
+        var packs = Math.Floor(RemainingBaseQuantity / UnitFactor);
+        var loose = RemainingBaseQuantity - (packs * UnitFactor);
+        return packs > 0
+            ? $"{Qty(packs)} {Unit} và {Qty(loose)} đơn vị lẻ – phần lẻ hãy trả theo đơn vị lẻ"
+            : $"{Qty(loose)} đơn vị lẻ (chưa đủ 1 {Unit}) – hãy trả theo đơn vị lẻ";
     }
 
     internal void SetDiscount(Discount discount) => Discount = discount ?? Discount.None;

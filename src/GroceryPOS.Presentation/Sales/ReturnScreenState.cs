@@ -121,12 +121,22 @@ public sealed record ReturnScreenState(
     }
 }
 
-/// <summary>What the line buttons (+1, −1, Trả hết dòng, Số lượng, Hàng hỏng) do for the selected line.</summary>
-public sealed record ReturnLineActions(bool CanEdit, string RestockCaption)
+/// <summary>What the line buttons (+1, −1, Trả hết dòng, Số lượng, Hàng hỏng, Đổi đơn vị) do for the selected line.</summary>
+public sealed record ReturnLineActions(bool CanEdit, string RestockCaption, bool CanSwitchUnit = false, string UnitCaption = ReturnLineActions.DefaultUnitCaption)
 {
-    public static ReturnLineActions For(ReturnSheet? sheet, ReturnSheetLine? line, bool busy = false) => new(
-        CanEdit: !busy && sheet is { CanReturnAnything: true } && line is { IsExhausted: false },
-        RestockCaption: line is { IsSelected: true, Restock: false } ? "Nhập lại kho (F6)" : "Hàng hỏng (F6)");
+    public const string DefaultUnitCaption = "Đổi đơn vị (Ctrl+U)";
+
+    public static ReturnLineActions For(ReturnSheet? sheet, ReturnSheetLine? line, bool busy = false)
+    {
+        var canEdit = !busy && sheet is { CanReturnAnything: true } && line is { IsExhausted: false };
+        return new(
+            CanEdit: canEdit,
+            RestockCaption: line is { IsSelected: true, Restock: false } ? "Nhập lại kho (F6)" : "Hàng hỏng (F6)",
+            CanSwitchUnit: canEdit && line!.Line.CanReturnInBaseUnit,
+            UnitCaption: line is { Line.CanReturnInBaseUnit: true }
+                ? $"Trả theo {(line.InBaseUnit ? line.Line.Unit : line.Line.BaseUnit)} (Ctrl+U)"
+                : DefaultUnitCaption);
+    }
 }
 
 /// <summary>Status, history and confirmation texts of the Trả hàng screen.</summary>
@@ -151,7 +161,9 @@ public static class ReturnTexts
                 : ($"Hóa đơn đã quá {options.ReturnWindowDays} ngày đổi trả. Vui lòng nhờ quản lý thực hiện.", Tone.Warning);
         }
 
-        return ("Chọn sản phẩm khách trả: Enter/F4 nhập số lượng, Space trả hết dòng, F6 đánh dấu hàng hỏng.", Tone.Muted);
+        return sale.Lines.Any(l => l.CanReturnInBaseUnit && l.RemainingBaseQuantity > 0)
+            ? ("Chọn sản phẩm khách trả: Enter/F4 nhập số lượng, Space trả hết dòng, Ctrl+U trả lẻ từ thùng/lốc, F6 đánh dấu hàng hỏng.", Tone.Muted)
+            : ("Chọn sản phẩm khách trả: Enter/F4 nhập số lượng, Space trả hết dòng, F6 đánh dấu hàng hỏng.", Tone.Muted);
     }
 
     /// <summary>"Đã trả trước đó" card: one line per earlier return of the invoice.</summary>

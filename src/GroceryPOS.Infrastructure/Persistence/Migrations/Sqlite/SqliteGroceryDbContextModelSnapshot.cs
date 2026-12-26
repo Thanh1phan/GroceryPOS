@@ -1205,7 +1205,7 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.Sqlite
                         .HasPrecision(18, 3)
                         .HasColumnType("TEXT");
 
-                    b.Property<decimal>("ReturnedQuantity")
+                    b.Property<decimal>("ReturnedBaseQuantity")
                         .HasPrecision(18, 3)
                         .HasColumnType("TEXT");
 

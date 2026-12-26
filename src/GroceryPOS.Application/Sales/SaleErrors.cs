@@ -48,4 +48,7 @@ public static class ReturnErrors
         Error.Forbidden($"Hóa đơn đã quá {days} ngày đổi trả. Vui lòng nhờ quản lý thực hiện.");
 
     public static Error LineNotFound(int saleLineId) => Error.NotFound($"Dòng hàng #{saleLineId} không thuộc hóa đơn này.");
+
+    public static Error BaseUnitUnknown(string productName, string unit) =>
+        Error.Validation($"Không xác định được đơn vị lẻ của \"{productName}\" (sản phẩm không còn trong danh mục). Vui lòng trả theo {unit}.");
 }

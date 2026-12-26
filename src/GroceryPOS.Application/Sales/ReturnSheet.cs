@@ -1,5 +1,6 @@
 using GroceryPOS.Application.Common;
 using GroceryPOS.Application.Formatting;
+using GroceryPOS.Domain.Catalog;
 using GroceryPOS.Domain.Sales;
 
 namespace GroceryPOS.Application.Sales;
@@ -16,41 +17,98 @@ public sealed class ReturnSheetLine
 
     public int SaleLineId => Line.SaleLineId;
 
-    /// <summary>Quantity to return (0 = not returned).</summary>
+    /// <summary>Quantity to return (0 = not returned), in <see cref="ReturnUnit"/>.</summary>
     public decimal Quantity { get; internal set; }
+
+    /// <summary>
+    /// True when single base units are returned from a line sold by the pack (3 lon from a thùng of 24); only possible
+    /// when <see cref="ReturnableLineDto.CanReturnInBaseUnit"/>.
+    /// </summary>
+    public bool InBaseUnit { get; internal set; }
 
     /// <summary>True = goods go back on the shelf; false = damaged/expired, written off.</summary>
     public bool Restock { get; internal set; } = true;
 
     public bool IsSelected => Quantity > 0;
 
+    /// <summary>Unit the picked quantity is counted in ("lon" when returning single cans, otherwise the unit sold).</summary>
+    public string ReturnUnit => InBaseUnit ? Line.BaseUnit! : Line.Unit;
+
+    /// <summary>The picked quantity in base units: what goes back into stock.</summary>
+    public decimal BaseQuantity => InBaseUnit ? Quantity : ProductUnit.ToBaseQuantity(Quantity, Line.UnitFactor);
+
+    /// <summary>What may still be returned, in <see cref="ReturnUnit"/>.</summary>
+    public decimal MaxQuantity => InBaseUnit ? Line.RemainingBaseQuantity : Line.RemainingQuantity;
+
     /// <summary>What happens to the goods, as shown in the grid.</summary>
     public string HandlingText => !IsSelected ? string.Empty : Restock ? "Nhập lại kho" : "Hủy hàng (hỏng)";
 
     /// <summary>Nothing left to return on this line (returned earlier).</summary>
-    public bool IsExhausted => Line.RemainingQuantity <= 0;
+    public bool IsExhausted => Line.RemainingBaseQuantity <= 0;
+
+    /// <summary>"Đã trả" column: "1 thùng 5 lon" for a case line, the quantity in the unit sold otherwise.</summary>
+    public string ReturnedText => ReturnQuantityText.Of(Line, Line.ReturnedBaseQuantity);
+
+    /// <summary>What is still returnable, e.g. "19 lon" or "1 thùng 5 lon".</summary>
+    public string RemainingText => ReturnQuantityText.Of(Line, Line.RemainingBaseQuantity);
 
     /// <summary>
-    /// Refund for <see cref="Quantity"/>, computed exactly as <c>SaleLine.RefundFor</c>: the share of the line's final
-    /// amount, and returning the last remaining units refunds whatever is left to the đồng.
+    /// Refund for <see cref="Quantity"/>, computed exactly as <c>SaleLine.RefundForBase</c>: the share of the line's final
+    /// amount by base units, and returning the last remaining units refunds whatever is left to the đồng.
     /// </summary>
     public decimal Refund
     {
         get
         {
-            if (Quantity <= 0 || Line.SoldQuantity <= 0)
+            var baseQuantity = BaseQuantity;
+            if (baseQuantity <= 0 || Line.SoldBaseQuantity <= 0)
             {
                 return 0;
             }
 
-            if (Quantity >= Line.RemainingQuantity)
+            if (baseQuantity >= Line.RemainingBaseQuantity)
             {
                 return Line.RemainingRefund;
             }
 
-            return Math.Min(Line.RemainingRefund, Money.Round(Line.FinalAmount * Quantity / Line.SoldQuantity));
+            return Math.Min(Line.RemainingRefund, Money.Round(Line.FinalAmount * baseQuantity / Line.SoldBaseQuantity));
         }
     }
+}
+
+/// <summary>Quantities of a line sold by the pack written as packs and loose base units ("1 thùng 5 lon").</summary>
+public static class ReturnQuantityText
+{
+    public static string Of(ReturnableLineDto line, decimal baseQuantity)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        if (baseQuantity <= 0)
+        {
+            return "0";
+        }
+
+        if (!line.CanReturnInBaseUnit)
+        {
+            return Qty(line.UnitFactor == 1 ? baseQuantity : baseQuantity / line.UnitFactor);
+        }
+
+        var packs = Math.Floor(baseQuantity / line.UnitFactor);
+        var loose = baseQuantity - (packs * line.UnitFactor);
+        var parts = new List<string>(2);
+        if (packs > 0)
+        {
+            parts.Add($"{Qty(packs)} {line.Unit}");
+        }
+
+        if (loose > 0)
+        {
+            parts.Add($"{Qty(loose)} {line.BaseUnit}");
+        }
+
+        return string.Join(" ", parts);
+    }
+
+    private static string Qty(decimal value) => Math.Round(value, SaleLine.QuantityDecimals).ToString("#,0.###", Vnd.Culture);
 }
 
 /// <summary>
@@ -108,7 +166,7 @@ public sealed class ReturnSheet
 
     /// <summary>Whether this return takes back everything still left on the invoice.</summary>
     public bool ReturnsEverythingLeft =>
-        _lines.Any(l => l.IsSelected) && _lines.All(l => l.Quantity >= l.Line.RemainingQuantity);
+        _lines.Any(l => l.IsSelected) && _lines.All(l => l.BaseQuantity >= l.Line.RemainingBaseQuantity);
 
     /// <summary>Loyalty points this return will take back from the member (same rule as <c>Sale.RegisterReturn</c>).</summary>
     public int PointsToReverse
@@ -167,23 +225,84 @@ public sealed class ReturnSheet
         _lines.FirstOrDefault(l => l.SaleLineId == saleLineId)
         ?? throw new ArgumentOutOfRangeException(nameof(saleLineId), saleLineId, "Dòng hàng không thuộc hóa đơn này.");
 
-    /// <summary>Sets the quantity to return, rounded like sale quantities and clamped to 0…remaining.</summary>
+    /// <summary>
+    /// Sets the quantity to return in the line's current unit, rounded like sale quantities and clamped to 0…remaining.
+    /// On a line sold by the pack whose base unit is known, a pick that is not a whole number of packs (½ thùng, or more
+    /// than the whole packs left) is shown in the base unit instead (12 lon), so stock and refund stay exact.
+    /// </summary>
     public void SetQuantity(int saleLineId, decimal quantity)
     {
         var line = LineOf(saleLineId);
         var rounded = Math.Round(quantity, SaleLine.QuantityDecimals, MidpointRounding.AwayFromZero);
-        line.Quantity = Math.Clamp(rounded, 0, Math.Max(0, line.Line.RemainingQuantity));
+        if (!line.Line.CanReturnInBaseUnit)
+        {
+            line.InBaseUnit = false;
+            line.Quantity = Math.Clamp(rounded, 0, Math.Max(0, line.Line.RemainingQuantity));
+            OnChanged();
+            return;
+        }
+
+        var baseQuantity = rounded <= 0
+            ? 0
+            : line.InBaseUnit ? rounded : ProductUnit.ToBaseQuantity(rounded, line.Line.UnitFactor);
+        Pick(line, baseQuantity, preferPacks: !line.InBaseUnit);
         OnChanged();
     }
 
-    /// <summary>+1 / −1 for the stepper buttons (fractions are kept, e.g. 1,5 kg − 1 = 0,5 kg).</summary>
+    /// <summary>+1 / −1 for the stepper buttons, in the line's current unit (fractions are kept, e.g. 1,5 kg − 1 = 0,5 kg).</summary>
     public void Step(int saleLineId, int delta) => SetQuantity(saleLineId, LineOf(saleLineId).Quantity + delta);
 
     /// <summary>Takes back everything left on the line, or nothing when it is already fully picked.</summary>
     public void ToggleLine(int saleLineId)
     {
         var line = LineOf(saleLineId);
-        SetQuantity(saleLineId, line.Quantity >= line.Line.RemainingQuantity ? 0 : line.Line.RemainingQuantity);
+        if (line.IsSelected && line.BaseQuantity >= line.Line.RemainingBaseQuantity)
+        {
+            line.Quantity = 0;
+            OnChanged();
+            return;
+        }
+
+        PickAll(line);
+        OnChanged();
+    }
+
+    /// <summary>
+    /// Ctrl+U on a line sold by the pack: switches the pick between the unit sold (thùng) and single base units (lon).
+    /// The goods picked stay the same where whole packs allow (24 lon → 1 thùng); loose units that do not make a whole
+    /// pack are dropped with a note. Returns the note for the status line, or null.
+    /// </summary>
+    public string? ToggleUnit(int saleLineId)
+    {
+        var line = LineOf(saleLineId);
+        if (!line.Line.CanReturnInBaseUnit)
+        {
+            return $"\"{line.Line.ProductName}\" bán theo {line.Line.Unit}, không có đơn vị lẻ để đổi.";
+        }
+
+        var factor = line.Line.UnitFactor;
+        if (!line.InBaseUnit)
+        {
+            var baseQuantity = line.BaseQuantity;
+            line.InBaseUnit = true;
+            line.Quantity = baseQuantity;
+            OnChanged();
+            return null;
+        }
+
+        if (line.Line.RemainingBaseQuantity < factor)
+        {
+            return $"Chỉ còn trả được {Qty(line.Line.RemainingBaseQuantity)} {line.Line.BaseUnit}, chưa đủ 1 {line.Line.Unit}.";
+        }
+
+        var packs = Math.Floor(line.Quantity / factor);
+        var dropped = line.Quantity - (packs * factor);
+        line.InBaseUnit = false;
+        line.Quantity = packs;
+        OnChanged();
+        return dropped > 0
+            ? $"Đã đổi sang {line.Line.Unit}: {Qty(packs)} {line.Line.Unit}, bỏ {Qty(dropped)} {line.Line.BaseUnit} lẻ chưa đủ 1 {line.Line.Unit}."
+            : null;
     }
 
     public void SetRestock(int saleLineId, bool restock)
@@ -197,7 +316,7 @@ public sealed class ReturnSheet
     {
         foreach (var line in _lines)
         {
-            line.Quantity = Math.Max(0, line.Line.RemainingQuantity);
+            PickAll(line);
         }
 
         OnChanged();
@@ -236,9 +355,19 @@ public sealed class ReturnSheet
                 continue;
             }
 
-            line.Quantity = Math.Clamp(old.Quantity, 0, Math.Max(0, line.Line.RemainingQuantity));
+            if (line.Line.CanReturnInBaseUnit)
+            {
+                line.InBaseUnit = old.InBaseUnit;
+                Pick(line, old.BaseQuantity, preferPacks: !old.InBaseUnit);
+            }
+            else
+            {
+                line.InBaseUnit = false;
+                line.Quantity = Math.Clamp(old.Quantity, 0, Math.Max(0, line.Line.RemainingQuantity));
+            }
+
             line.Restock = old.Restock;
-            if (line.Quantity < old.Quantity)
+            if (line.BaseQuantity < old.BaseQuantity)
             {
                 reduced++;
             }
@@ -282,10 +411,51 @@ public sealed class ReturnSheet
 
         return new CreateReturnRequest(
             Sale.SaleId,
-            SelectedLines.Select(l => new ReturnLineInput(l.SaleLineId, l.Quantity, l.Restock)).ToList(),
+            SelectedLines.Select(l => new ReturnLineInput(l.SaleLineId, l.Quantity, l.Restock, l.InBaseUnit)).ToList(),
             Reason!,
             RefundMethod);
     }
+
+    /// <summary>Everything left on the line: whole packs stay in packs, otherwise the base unit.</summary>
+    private static void PickAll(ReturnSheetLine line)
+    {
+        if (line.Line.CanReturnInBaseUnit)
+        {
+            Pick(line, line.Line.RemainingBaseQuantity, preferPacks: !line.InBaseUnit);
+        }
+        else
+        {
+            line.Quantity = Math.Max(0, line.Line.RemainingQuantity);
+        }
+    }
+
+    /// <summary>
+    /// Picks <paramref name="baseQuantity"/> base units (clamped to what is left) on a line that can be returned in its
+    /// base unit: in packs when asked and the amount is whole packs, otherwise in the base unit.
+    /// </summary>
+    private static void Pick(ReturnSheetLine line, decimal baseQuantity, bool preferPacks)
+    {
+        var factor = line.Line.UnitFactor;
+        var clamped = Math.Clamp(baseQuantity, 0, Math.Max(0, line.Line.RemainingBaseQuantity));
+        if (clamped == 0)
+        {
+            line.Quantity = 0;
+            return;
+        }
+
+        if (preferPacks && clamped % factor == 0)
+        {
+            line.InBaseUnit = false;
+            line.Quantity = clamped / factor;
+        }
+        else
+        {
+            line.InBaseUnit = true;
+            line.Quantity = clamped;
+        }
+    }
+
+    private static string Qty(decimal value) => value.ToString("#,0.###", Vnd.Culture);
 
     private void OnChanged() => Changed?.Invoke(this, EventArgs.Empty);
 }
