@@ -4,6 +4,7 @@ using GroceryPOS.Domain.Catalog;
 using GroceryPOS.Domain.Identity;
 using GroceryPOS.Domain.Inventory;
 using GroceryPOS.Domain.Partners;
+using GroceryPOS.Domain.Promotions;
 using GroceryPOS.Domain.Purchasing;
 using GroceryPOS.Domain.Sales;
 using GroceryPOS.Domain.Settings;
@@ -42,6 +43,7 @@ public class GroceryDbContext : DbContext, IUnitOfWork
     public DbSet<SupplierReturn> SupplierReturns => Set<SupplierReturn>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
+    public DbSet<Promotion> Promotions => Set<Promotion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(GroceryDbContext).Assembly);

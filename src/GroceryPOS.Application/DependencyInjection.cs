@@ -7,6 +7,7 @@ using GroceryPOS.Application.Auditing;
 using GroceryPOS.Application.Backup;
 using GroceryPOS.Application.Inventory;
 using GroceryPOS.Application.Partners;
+using GroceryPOS.Application.Promotions;
 using GroceryPOS.Application.Purchasing;
 using GroceryPOS.Application.Reports;
 using GroceryPOS.Application.Reports.Export;
@@ -64,6 +65,7 @@ public static class DependencyInjection
         services.AddScoped<IProductService, ProductService>();
         services.AddScoped<IProductUnitService, ProductUnitService>();
         services.AddScoped<IPriceHistoryService, PriceHistoryService>();
+        services.AddScoped<IPromotionService, PromotionService>();
         services.AddScoped<IProductImportExportAppService, ProductImportExportService>();
         services.AddScoped<ISupplierService, SupplierService>();
         services.AddScoped<ICustomerService, CustomerService>();

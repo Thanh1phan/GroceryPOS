@@ -16,6 +16,7 @@ public static class Permissions
     public const string ProductsView = "products.view";
     public const string ProductsManage = "products.manage";
     public const string PricesChange = "prices.change";
+    public const string PromotionsManage = "promotions.manage";
     public const string SuppliersManage = "suppliers.manage";
     public const string SupplierPaymentsManage = "suppliers.pay";
     public const string CustomersView = "customers.view";
@@ -50,6 +51,7 @@ public static class Permissions
         [ProductsView] = "Xem sản phẩm",
         [ProductsManage] = "Quản lý sản phẩm",
         [PricesChange] = "Thay đổi giá bán",
+        [PromotionsManage] = "Quản lý khuyến mãi",
         [SuppliersManage] = "Quản lý nhà cung cấp",
         [SupplierPaymentsManage] = "Thanh toán công nợ nhà cung cấp",
         [CustomersView] = "Xem khách hàng",
@@ -78,7 +80,7 @@ public static class Permissions
     public static IReadOnlyList<PermissionGroup> Groups { get; } = new[]
     {
         new PermissionGroup("Hệ thống", new[] { DashboardView, UsersView, UsersManage, RolesManage, AuditLogView, SettingsManage, SystemBackup }),
-        new PermissionGroup("Hàng hóa", new[] { CategoriesManage, ProductsView, ProductsManage, PricesChange }),
+        new PermissionGroup("Hàng hóa", new[] { CategoriesManage, ProductsView, ProductsManage, PricesChange, PromotionsManage }),
         new PermissionGroup("Đối tác", new[] { CustomersView, CustomersManage, CustomerDebtCollect, CustomerCreditManage, SuppliersManage, SupplierPaymentsManage }),
         new PermissionGroup("Bán hàng", new[] { SalesCreate, SalesDiscount, SalesVoid, SalesOnCredit, ReturnsCreate, ShiftsManage, ShiftsSupervise }),
         new PermissionGroup("Kho & nhập hàng", new[] { PurchasesManage, InventoryView, InventoryAdjust }),

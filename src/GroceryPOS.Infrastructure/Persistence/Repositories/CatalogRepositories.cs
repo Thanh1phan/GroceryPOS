@@ -147,3 +147,19 @@ internal sealed class SupplierRepository : EfRepository<Supplier>, ISupplierRepo
         return await Set.Where(s => s.Code.StartsWith(normalized)).Select(s => s.Code).ToListAsync(cancellationToken);
     }
 }
+
+internal sealed class PromotionRepository : EfRepository<GroceryPOS.Domain.Promotions.Promotion>, IPromotionRepository
+{
+    public PromotionRepository(GroceryDbContext context) : base(context)
+    {
+    }
+
+    public async Task<IReadOnlyList<string>> ListCodesAsync(CancellationToken cancellationToken = default) =>
+        await Set.AsNoTracking().Select(p => p.Code).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<GroceryPOS.Domain.Promotions.Promotion>> ListOnDateAsync(DateOnly date, CancellationToken cancellationToken = default) =>
+        await Set
+            .Where(p => p.StoppedAt == null && p.Schedule.StartDate <= date && p.Schedule.EndDate >= date)
+            .OrderBy(p => p.Id)
+            .ToListAsync(cancellationToken);
+}

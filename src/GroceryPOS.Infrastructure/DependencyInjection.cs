@@ -44,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<ICategoryRepository, CategoryRepository>();
         services.AddScoped<IProductRepository, ProductRepository>();
         services.AddScoped<IPriceHistoryRepository, PriceHistoryRepository>();
+        services.AddScoped<IPromotionRepository, PromotionRepository>();
         services.AddScoped<IProductImportExportService, ClosedXmlProductImportExportService>();
         services.AddSingleton<IReportWorkbookWriter, ClosedXmlReportWorkbookWriter>();
         services.AddScoped<ICustomerRepository, CustomerRepository>();

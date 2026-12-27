@@ -60,6 +60,9 @@ public static class AuditActions
     public const string ProductUnitsChanged = "product.units_changed";
     public const string ProductImported = "product.imported";
     public const string ProductExported = "product.exported";
+    public const string PromotionCreated = "promotion.created";
+    public const string PromotionUpdated = "promotion.updated";
+    public const string PromotionStopped = "promotion.stopped";
     public const string SupplierCreated = "supplier.created";
     public const string SupplierUpdated = "supplier.updated";
     public const string SupplierStatusChanged = "supplier.status_changed";
