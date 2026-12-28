@@ -7,6 +7,7 @@ using GroceryPOS.Application.Catalog;
 using GroceryPOS.Application.Common;
 using GroceryPOS.Application.Inventory;
 using GroceryPOS.Application.Partners;
+using GroceryPOS.Application.Promotions;
 using GroceryPOS.Application.Purchasing;
 using GroceryPOS.Application.Reports;
 using GroceryPOS.Application.Reports.Export;
@@ -235,6 +236,9 @@ internal sealed class TestHost : IDisposable
         services.AddScoped<IProductUnitService>(sp => sp.GetRequiredService<FakeProductUnitService>());
         services.AddSingleton(PriceHistory);
         services.AddScoped<IPriceHistoryService>(sp => sp.GetRequiredService<FakePriceHistoryService>());
+        services.AddSingleton(Promotions);
+        services.AddScoped<IPromotionService>(sp => sp.GetRequiredService<FakePromotionService>());
+        services.AddTransient<IValidator<SavePromotionRequest>, SavePromotionRequestValidator>();
         services.AddSingleton(Roles);
         services.AddScoped<IRoleService>(sp => sp.GetRequiredService<FakeRoleService>());
         services.AddTransient<IValidator<SaveRoleRequest>, SaveRoleRequestValidator>();
@@ -288,6 +292,8 @@ internal sealed class TestHost : IDisposable
     public FakeProductUnitService ProductUnits { get; } = new();
 
     public FakeRoleService Roles { get; } = new();
+
+    public FakePromotionService Promotions { get; } = new();
 
     public FakeSupplierService Suppliers { get; } = new();
 

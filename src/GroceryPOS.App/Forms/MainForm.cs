@@ -6,6 +6,7 @@ using GroceryPOS.App.Forms.Purchasing;
 using GroceryPOS.App.Forms.Reports;
 using GroceryPOS.App.Forms.Pos;
 using GroceryPOS.App.Forms.Dashboard;
+using GroceryPOS.App.Forms.Promotions;
 using GroceryPOS.App.Forms.Screens;
 using GroceryPOS.App.Forms.Settings;
 using GroceryPOS.App.Forms.Shifts;
@@ -43,6 +44,7 @@ public sealed class MainForm : Form
         {
             new NavItem("categories", "Danh mục sản phẩm", Glyphs.List, new[] { Permissions.CategoriesManage }),
             new NavItem("products", "Sản phẩm", Glyphs.Package, new[] { Permissions.ProductsView }),
+            new NavItem("promotions", "Khuyến mãi", Glyphs.Money, new[] { Permissions.PromotionsManage }),
             new NavItem("inventory", "Tồn kho", Glyphs.List, new[] { Permissions.InventoryView }),
             new NavItem("purchases", "Nhập hàng", Glyphs.Document, new[] { Permissions.PurchasesManage }),
         }),
@@ -206,6 +208,7 @@ public sealed class MainForm : Form
             "returns" => new ReturnScreen(_services),
             "categories" => new CategoryListScreen(_services),
             "products" => new ProductListScreen(_services),
+            "promotions" => new PromotionListScreen(_services),
             "inventory" => new InventoryScreen(_services),
             "purchases" => new PurchaseScreen(_services),
             "customers" => new CustomerListScreen(_services),

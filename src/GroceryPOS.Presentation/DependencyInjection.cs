@@ -5,6 +5,7 @@ using GroceryPOS.Presentation.Catalog;
 using GroceryPOS.Presentation.Dashboard;
 using GroceryPOS.Presentation.Inventory;
 using GroceryPOS.Presentation.Partners;
+using GroceryPOS.Presentation.Promotions;
 using GroceryPOS.Presentation.Purchasing;
 using GroceryPOS.Presentation.Reports;
 using GroceryPOS.Presentation.Sales;
@@ -30,6 +31,8 @@ public static class DependencyInjection
         services.AddTransient<ProductEditPresenter>();
         services.AddTransient<ProductUnitsPresenter>();
         services.AddTransient<PriceHistoryPresenter>();
+        services.AddTransient<PromotionListPresenter>();
+        services.AddTransient<PromotionEditPresenter>();
         services.AddTransient<SupplierListPresenter>();
         services.AddTransient<SupplierEditPresenter>();
         services.AddTransient<CustomerListPresenter>();
