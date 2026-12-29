@@ -2,11 +2,13 @@ using GroceryPOS.Application.Abstractions;
 using GroceryPOS.Application.Common;
 using GroceryPOS.Application.Formatting;
 using GroceryPOS.Application.Payments;
+using GroceryPOS.Application.Promotions;
 using GroceryPOS.Application.Sales;
 using GroceryPOS.Application.Sales.Receipts;
 using GroceryPOS.Application.Shifts;
 using GroceryPOS.Domain.Common;
 using GroceryPOS.Domain.Identity;
+using GroceryPOS.Domain.Promotions;
 using GroceryPOS.Domain.Sales;
 using GroceryPOS.Presentation.Mvp;
 using Microsoft.Extensions.DependencyInjection;
@@ -157,6 +159,7 @@ public sealed class PosPresenter : Presenter<IPosView>
     /// <summary>First show: parked-order count, then the shift (offering to open one when the store requires it).</summary>
     public async Task StartAsync()
     {
+        await LoadPromotionsAsync();
         await RefreshParkedCountAsync();
         if (ViewAlive)
         {
@@ -219,6 +222,31 @@ public sealed class PosPresenter : Presenter<IPosView>
 
         View.FocusScan();
         return opened is not null;
+    }
+
+    /// <summary>Store-local time the cart checks a promotion's days and hours against.</summary>
+    private DateTime StoreNow() => _clock.GetUtcNow().ToOffset(_options.StoreUtcOffset).DateTime;
+
+    /// <summary>
+    /// Reads the promotions running today and prices the cart with them. Done on start and after each sale (so a promotion
+    /// created on Khuyến mãi meanwhile, or a new day, is picked up). On failure the cart keeps the promotions it had.
+    /// </summary>
+    private async Task LoadPromotionsAsync(bool quiet = false)
+    {
+        var result = await UseAsync<IPromotionService, Result<IReadOnlyList<PromotionRule>>>(s => s.ListForTodayAsync());
+        if (!ViewAlive)
+        {
+            return;
+        }
+
+        if (result.IsSuccess)
+        {
+            Cart.SetPromotions(result.Value, StoreNow);
+        }
+        else if (!quiet)
+        {
+            View.ShowStatus($"Không đọc được khuyến mãi hôm nay: {result.Error.Message}", Tone.Warning);
+        }
     }
 
     private void RenderShift()
@@ -446,10 +474,16 @@ public sealed class PosPresenter : Presenter<IPosView>
             return;
         }
 
+        var promotion = line.Promotion;
         var (ok, discount) = View.AskDiscount($"Giảm giá – {line.Name}", line.GrossAmount, line.Discount);
         if (ok && ViewAlive && Cart.Lines.Contains(line))
         {
-            TryCart(() => Cart.SetLineDiscount(line, discount));
+            if (TryCart(() => Cart.SetLineDiscount(line, discount)) && promotion is not null && line.Discount is not null)
+            {
+                // Promotions never stack with a discount typed by the cashier.
+                View.ShowStatus(PosTexts.PromotionDropped(line, promotion), Tone.Warning);
+            }
+
             View.SelectLine(line);
         }
 
@@ -808,6 +842,19 @@ public sealed class PosPresenter : Presenter<IPosView>
             if (result.IsFailure)
             {
                 View.ShowStatus(result.Error.Message, Tone.Danger);
+                if (result.Error.Code == SaleErrors.TotalChangedCode)
+                {
+                    // A promotion's hours started/ended or a price changed: price the cart again before anything is paid.
+                    await LoadPromotionsAsync();
+                    if (!ViewAlive)
+                    {
+                        return;
+                    }
+
+                    Cart.Reprice();
+                    View.ShowStatus(result.Error.Message, Tone.Warning);
+                }
+
                 if (result.Error == SaleErrors.NoOpenShift)
                 {
                     // Closed elsewhere (e.g. "Kết ca hộ" by a manager): back to "Mở ca".
@@ -861,6 +908,10 @@ public sealed class PosPresenter : Presenter<IPosView>
                     View.ShowReceipt(printout.Value, _store.ReceiptPaperWidthMm);
                 }
             }
+
+            // Pick up promotions created or ended meanwhile (and a new day) for the next customer; quietly, so the
+            // change to hand back stays on the status line.
+            await LoadPromotionsAsync(quiet: true);
         }
         finally
         {

@@ -58,6 +58,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
 
     private readonly ToneLabel _gross;
     private readonly ToneLabel _lineDiscounts;
+    private readonly ToneLabel _promotions;
     private readonly ToneLabel _invoiceDiscount;
     private readonly ToneLabel _pointsDiscount;
     private readonly ToneLabel _total;
@@ -132,7 +133,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
         _grid.AddTextColumn(nameof(PosCartLine.Unit), "ĐVT", width: 70);
         _grid.AddNumberColumn(nameof(PosCartLine.Quantity), "SL", width: 80, decimals: 3);
         _grid.AddMoneyColumn(nameof(PosCartLine.UnitPrice), "Đơn giá", width: 110);
-        _grid.AddTextColumn(nameof(PosCartLine.DiscountText), "Giảm", width: 90);
+        _grid.AddTextColumn(nameof(PosCartLine.DiscountText), "Giảm / KM", width: 120);
         _grid.AddMoneyColumn(nameof(PosCartLine.NetAmount), "Thành tiền", width: 130);
         foreach (DataGridViewColumn column in _grid.Columns)
         {
@@ -218,6 +219,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
 
         _gross = Value();
         _lineDiscounts = Value();
+        _promotions = Value(LabelTone.Success);
         _invoiceDiscount = Value();
         _pointsDiscount = Value();
         _earn = Value(LabelTone.Muted);
@@ -315,6 +317,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
         AddSpan(side, Section("Hóa đơn"));
         AddPair(side, Caption("Tổng tiền hàng"), _gross);
         AddPair(side, Caption("Giảm giá sản phẩm"), _lineDiscounts);
+        AddPair(side, Caption("Khuyến mãi"), _promotions);
         AddPair(side, Caption("Giảm giá hóa đơn"), _invoiceDiscount);
         AddPair(side, Caption("Đổi điểm"), _pointsDiscount);
         AddSpan(side, _invoiceDiscountButton, 40);
@@ -526,6 +529,7 @@ internal sealed class PosScreen : BaseUserControl, IPosView
 
             _gross.Text = board.Gross;
             _lineDiscounts.Text = board.LineDiscounts;
+            _promotions.Text = board.Promotions;
             _invoiceDiscount.Text = board.InvoiceDiscount;
             _pointsDiscount.Text = board.PointsDiscount;
             _total.Text = board.Total;

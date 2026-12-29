@@ -971,4 +971,103 @@ public sealed class PosPresenterTests
         Assert.Contains("chỉ bán theo hộp", view.Status.Text);
         Assert.Equal("hộp", presenter.Cart.Lines[0].Unit);
     }
+
+    // ---- Promotions ----------------------------------------------------------------------------
+
+    private static readonly GroceryPOS.Domain.Promotions.PromotionRule MilkPromotion = new(
+        1, "KM0001", "Tuần lễ sữa", GroceryPOS.Domain.Promotions.PromotionType.SpecialPrice,
+        GroceryPOS.Domain.Promotions.PromotionSchedule.Create(new DateOnly(2026, 11, 20), new DateOnly(2026, 11, 26)),
+        [GroceryPOS.Domain.Promotions.PromotionItemSpec.Discounted(Milk.Id, 28_000)]);
+
+    [Fact]
+    public async Task Promotions_of_today_are_read_at_start_and_priced_into_the_cart()
+    {
+        var (host, presenter, view) = Create();
+        host.Promotions.Today.Add(MilkPromotion);
+        await presenter.StartAsync();
+
+        await presenter.ScanAsync("SUA01");
+
+        Assert.Equal(["today"], host.Promotions.Calls);
+        Assert.Equal(("Đã thêm Sữa tươi 1L × 1 – 28.000 ₫ · KM: Tuần lễ sữa", Tone.Success), view.Status);
+        Assert.Equal("−4.000 ₫ (KM0001)", view.Board.Promotions);
+        Assert.Equal("28.000 ₫", view.Board.Total);
+        Assert.Equal("KM −4.000 ₫", view.Board.Lines[0].DiscountText);
+        Assert.Equal(28_000m, presenter.Cart.BuildRequest().Value.ExpectedTotal);
+        Assert.Contains("KM −4.000 ₫", view.Displays[^1].Lines[0].Detail);
+    }
+
+    [Fact]
+    public async Task A_cart_without_promotions_shows_no_promotion_amount()
+    {
+        var (_, presenter, view) = await CreateStartedAsync();
+        await presenter.ScanAsync("SUA01");
+
+        Assert.Equal("0 ₫", view.Board.Promotions);
+        Assert.Equal("32.000 ₫", view.Board.Total);
+    }
+
+    [Fact]
+    public async Task A_discount_typed_on_a_promoted_line_replaces_the_promotion_with_a_warning()
+    {
+        var (host, presenter, view) = Create();
+        host.Promotions.Today.Add(MilkPromotion);
+        await presenter.StartAsync();
+        await presenter.ScanAsync("SUA01");
+        view.DiscountAnswer = (true, DiscountInput.Percent(5));
+
+        presenter.EditLineDiscount(presenter.Cart.Lines[0]);
+
+        Assert.Equal(Tone.Warning, view.Status.Tone);
+        Assert.Contains("không còn áp dụng khuyến mãi KM0001", view.Status.Text);
+        Assert.Equal(30_400m, presenter.Cart.Total);
+        Assert.Equal("0 ₫", view.Board.Promotions);
+    }
+
+    [Fact]
+    public async Task When_the_total_changed_at_payment_the_cart_is_priced_again_and_kept()
+    {
+        var (host, presenter, view) = Create();
+        host.Promotions.Today.Add(MilkPromotion);
+        await presenter.StartAsync();
+        await presenter.ScanAsync("SUA01");
+        host.Promotions.Today.Clear(); // stopped on Khuyến mãi meanwhile
+        host.Checkout.FailWith = SaleErrors.TotalChanged(28_000, 32_000);
+
+        await presenter.CheckoutAsync();
+
+        Assert.Equal(["today", "today"], host.Promotions.Calls);
+        Assert.False(presenter.Cart.IsEmpty);
+        Assert.Equal(32_000m, presenter.Cart.Total);
+        Assert.Equal("32.000 ₫", view.Board.Total);
+        Assert.Contains("28.000 ₫ thành 32.000 ₫", Assert.Single(view.Warnings));
+        Assert.Equal(Tone.Warning, view.Status.Tone);
+        Assert.Null(presenter.LastInvoiceCode);
+    }
+
+    [Fact]
+    public async Task After_a_sale_promotions_are_read_again_for_the_next_customer_without_hiding_the_change()
+    {
+        var (host, presenter, view) = await CreateStartedAsync();
+        await presenter.ScanAsync("SUA01");
+        host.Checkout.Total = 32_000;
+        presenter.SetCashTendered(50_000);
+        host.Promotions.TodayFailsWith = Error.Conflict("Mất kết nối");
+
+        await presenter.CheckoutAsync();
+
+        Assert.Equal(["today", "today"], host.Promotions.Calls);
+        Assert.Equal(("✔ HD261128-0001: 32.000 ₫ · Tiền thừa 18.000 ₫", Tone.Success), view.Status);
+    }
+
+    [Fact]
+    public async Task Failing_to_read_promotions_at_start_is_shown()
+    {
+        var (host, presenter, view) = Create();
+        host.Promotions.TodayFailsWith = Error.Conflict("Mất kết nối");
+
+        await presenter.StartAsync();
+
+        Assert.Contains(("Không đọc được khuyến mãi hôm nay: Mất kết nối", Tone.Warning), view.Statuses);
+    }
 }

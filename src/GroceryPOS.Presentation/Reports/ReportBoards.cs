@@ -28,7 +28,8 @@ public sealed record RevenueRow(
     decimal MarginPercent,
     decimal Cash,
     decimal NonCash,
-    decimal OnAccount = 0);
+    decimal OnAccount = 0,
+    decimal PromotionTotal = 0);
 
 /// <summary>Number formats shared by the report tabs.</summary>
 public static class ReportText
@@ -150,7 +151,8 @@ public sealed record RevenueBoard(
                 d.MarginPercent,
                 d.CashCollected,
                 d.TransferCollected + d.CardCollected,
-                d.OnAccountSales))
+                d.OnAccountSales,
+                d.PromotionTotal))
             .ToList();
 
         return new RevenueBoard(

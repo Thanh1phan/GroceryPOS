@@ -1,6 +1,7 @@
 using GroceryPOS.Domain.Catalog;
 using GroceryPOS.Domain.Identity;
 using GroceryPOS.Domain.Partners;
+using GroceryPOS.Domain.Promotions;
 using GroceryPOS.Domain.Sales;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -43,6 +44,8 @@ internal sealed class SaleLineConfiguration : IEntityTypeConfiguration<SaleLine>
         builder.Property(l => l.VatRate).HasPrecision(5, 2);
         builder.Property(l => l.UnitFactor).HasDefaultValue(1); // invoices from before conversion units existed
         builder.HasDiscount(l => l.Discount, "Discount");
+        builder.Property(l => l.PromotionCode).HasMaxLength(CodeLength);
+        builder.Property(l => l.PromotionName).HasMaxLength(Promotion.NameMaxLength);
         builder.References<SaleLine, Product>(l => l.ProductId);
         builder.HasIndex(l => l.ProductId);
     }

@@ -112,6 +112,7 @@ internal sealed class ReportsScreen : BaseUserControl, IReportsView
         _revenueGrid.AddNumberColumn(nameof(RevenueRow.InvoiceCount), "Số HĐ", width: 70);
         _revenueGrid.AddMoneyColumn(nameof(RevenueRow.SalesTotal), "Doanh số", width: 130);
         _revenueGrid.AddMoneyColumn(nameof(RevenueRow.DiscountTotal), "Giảm giá", width: 110);
+        _revenueGrid.AddMoneyColumn(nameof(RevenueRow.PromotionTotal), "Trong đó KM", width: 110);
         _revenueGrid.AddMoneyColumn(nameof(RevenueRow.RefundTotal), "Hoàn trả", width: 110);
         _revenueGrid.AddMoneyColumn(nameof(RevenueRow.NetRevenue), "DT thuần", width: 130);
         _revenueGrid.AddMoneyColumn(nameof(RevenueRow.VatAmount), "VAT", width: 100);

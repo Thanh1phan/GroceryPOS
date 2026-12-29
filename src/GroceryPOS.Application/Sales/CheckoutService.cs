@@ -9,6 +9,7 @@ using GroceryPOS.Domain.Common;
 using GroceryPOS.Domain.Identity;
 using GroceryPOS.Domain.Inventory;
 using GroceryPOS.Domain.Partners;
+using GroceryPOS.Domain.Promotions;
 using GroceryPOS.Domain.Sales;
 
 namespace GroceryPOS.Application.Sales;
@@ -40,8 +41,10 @@ public sealed class CheckoutService : ICheckoutService
     private readonly SalesOptions _options;
     private readonly IShiftRepository? _shifts;
     private readonly ICustomerDebtTransactionRepository? _debts;
+    private readonly IPromotionRepository? _promotions;
 
     /// <param name="debts">Customer debt journal; needed to sell on account (bán ghi nợ) and to void such sales.</param>
+    /// <param name="promotions">Promotions (khuyến mãi) applied at checkout; none when not given.</param>
     /// <param name="shifts">
     /// When given and <see cref="SalesOptions.RequireOpenShift"/> is on, the cashier needs an open shift to check out.
     /// </param>
@@ -57,9 +60,11 @@ public sealed class CheckoutService : ICheckoutService
         TimeProvider clock,
         SalesOptions? options = null,
         IShiftRepository? shifts = null,
-        ICustomerDebtTransactionRepository? debts = null)
+        ICustomerDebtTransactionRepository? debts = null,
+        IPromotionRepository? promotions = null)
     {
         _sales = sales;
+        _promotions = promotions;
         _debts = debts;
         _products = products;
         _movements = movements;
@@ -139,10 +144,16 @@ public sealed class CheckoutService : ICheckoutService
         }
 
         var now = _clock.GetUtcNow();
+        var promotions = await LoadPromotionsAsync(now, cancellationToken);
         Sale sale;
         try
         {
-            sale = await BuildSaleAsync(request, products, customer, session.UserId, now, cancellationToken);
+            sale = await BuildSaleAsync(request, products, customer, promotions, session.UserId, now, cancellationToken);
+            if (request.ExpectedTotal is { } shown && shown != sale.Total)
+            {
+                return SaleErrors.TotalChanged(shown, sale.Total);
+            }
+
             EnsureStockAvailable(sale, products);
             sale.Complete(now, _options.Loyalty);
             if (sale.IsOnAccount)
@@ -201,7 +212,8 @@ public sealed class CheckoutService : ICheckoutService
             customer?.LoyaltyPoints,
             lowStock,
             sale.OnAccountAmount,
-            sale.IsOnAccount ? customer!.DebtBalance : null);
+            sale.IsOnAccount ? customer!.DebtBalance : null,
+            sale.PromotionDiscountTotal);
     }
 
     public async Task<Result> VoidAsync(int saleId, string reason, CancellationToken cancellationToken = default)
@@ -273,10 +285,27 @@ public sealed class CheckoutService : ICheckoutService
         return Result.Success();
     }
 
+    /// <summary>The promotions running today (store calendar); the sale checks their days and hours itself.</summary>
+    private async Task<IReadOnlyList<PromotionRule>> LoadPromotionsAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (_promotions is null)
+        {
+            return Array.Empty<PromotionRule>();
+        }
+
+        var today = StoreCalendar.DateOf(now, _options.StoreUtcOffset);
+        return (await _promotions.ListOnDateAsync(today, cancellationToken))
+            .Where(p => !p.IsStopped && p.Schedule.IncludesDate(today))
+            .OrderBy(p => p.Id)
+            .Select(p => p.ToRule())
+            .ToList();
+    }
+
     private async Task<Sale> BuildSaleAsync(
         CheckoutRequest request,
         IReadOnlyDictionary<int, Product> products,
         Customer? customer,
+        IReadOnlyList<PromotionRule> promotions,
         int cashierId,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -302,6 +331,9 @@ public sealed class CheckoutService : ICheckoutService
                 sale.SetLineDiscount(line, discount.ToDomain());
             }
         }
+
+        // Before the invoice discount and points, which come off the promoted amount.
+        sale.ApplyPromotions(promotions, now.ToOffset(_options.StoreUtcOffset).DateTime);
 
         if (request.InvoiceDiscount is { IsNone: false } invoiceDiscount)
         {
@@ -362,5 +394,8 @@ public sealed class CheckoutService : ICheckoutService
         string.Create(
             CultureInfo.InvariantCulture,
             $"Tổng {Vnd.Format(sale.Total)}, {sale.Lines.Count} dòng, giảm {Vnd.Format(sale.TotalDiscount)}")
+        + (sale.PromotionDiscountTotal > 0
+            ? $" (khuyến mãi {Vnd.Format(sale.PromotionDiscountTotal)}: {string.Join(", ", sale.PromotionSummary().Select(p => p.Code))})"
+            : string.Empty)
         + (sale.IsOnAccount ? $", ghi nợ {Vnd.Format(sale.OnAccountAmount)}" : string.Empty);
 }

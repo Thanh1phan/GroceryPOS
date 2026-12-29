@@ -123,7 +123,9 @@ public sealed class ReceiptService : IReceiptService
                 l.GrossAmount,
                 DiscountLabel(l.Discount),
                 l.LineDiscountAmount,
-                l.NetAmount))
+                l.NetAmount,
+                l.PromotionDiscount > 0 ? l.PromotionCode : null,
+                l.PromotionDiscount))
             .ToList();
 
         var payments = sale.Payments
@@ -155,7 +157,8 @@ public sealed class ReceiptService : IReceiptService
             reprint,
             reprint ? now : null,
             sale.OnAccountAmount,
-            sale.IsOnAccount && !reprint ? customer?.DebtBalance : null);
+            sale.IsOnAccount && !reprint ? customer?.DebtBalance : null,
+            sale.PromotionSummary().Select(p => new ReceiptPromotion(p.Code, p.Name, p.Discount)).ToList());
     }
 
     private static ReceiptMember? BuildMember(Sale sale, Customer? customer, bool reprint)

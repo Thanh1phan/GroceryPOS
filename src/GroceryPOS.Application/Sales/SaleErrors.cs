@@ -1,5 +1,6 @@
 using GroceryPOS.Application.Common;
 using GroceryPOS.Domain.Common;
+using GroceryPOS.Domain.Sales;
 
 namespace GroceryPOS.Application.Sales;
 
@@ -25,6 +26,17 @@ public static class SaleErrors
     public static readonly Error OnAccountNotAllowed = Error.Forbidden("Bạn không có quyền bán ghi nợ.");
 
     public static readonly Error OnAccountUnavailable = Error.Conflict("Chức năng bán ghi nợ chưa sẵn sàng trên máy này.");
+
+    public const string TotalChangedCode = "sale.total_changed";
+
+    /// <summary>
+    /// The total worked out at payment differs from the one the cashier showed the customer: a promotion started or ended
+    /// (khung giờ vàng) or a price changed meanwhile. Nothing is saved; the till prices the cart again.
+    /// </summary>
+    public static Error TotalChanged(decimal shown, decimal actual) => new(
+        TotalChangedCode,
+        $"Tổng tiền vừa thay đổi từ {Money.Format(shown)} thành {Money.Format(actual)} (khuyến mãi vừa bắt đầu/kết thúc hoặc giá bán vừa đổi). "
+        + "Hóa đơn chưa được lưu – vui lòng báo lại khách số tiền mới rồi thanh toán lại.");
 
     public static Error From(DomainException exception) => new(exception.Code, exception.Message);
 }

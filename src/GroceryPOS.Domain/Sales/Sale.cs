@@ -1,6 +1,7 @@
 using GroceryPOS.Domain.Catalog;
 using GroceryPOS.Domain.Common;
 using GroceryPOS.Domain.Partners;
+using GroceryPOS.Domain.Promotions;
 
 namespace GroceryPOS.Domain.Sales;
 
@@ -8,7 +9,7 @@ namespace GroceryPOS.Domain.Sales;
 /// A sales invoice (hóa đơn bán hàng). Built at the counter while <see cref="SaleStatus.Draft"/>,
 /// then completed once fully paid. All amounts are VND, VAT-inclusive.
 /// <para>
-/// Amount pipeline: Σ line gross → line discounts → <see cref="Subtotal"/> → invoice discount →
+/// Amount pipeline: Σ line gross → line discounts and promotions → <see cref="Subtotal"/> → invoice discount →
 /// loyalty points → <see cref="Total"/>. Invoice-level discounts are allocated back to lines
 /// (largest remainder) so per-line VAT and profit stay exact.
 /// </para>
@@ -18,6 +19,10 @@ public sealed class Sale : AuditableEntity
 {
     private readonly List<SaleLine> _lines = new();
     private readonly List<Payment> _payments = new();
+
+    // Promotions running at the till while the sale is a draft (not stored: the result is kept on the lines).
+    private IReadOnlyList<PromotionRule>? _promotionRules;
+    private DateTime _promotionMoment;
 
     private Sale()
     {
@@ -83,6 +88,9 @@ public sealed class Sale : AuditableEntity
     public decimal GrossAmount => _lines.Sum(l => l.GrossAmount);
 
     public decimal LineDiscountTotal => _lines.Sum(l => l.LineDiscountAmount);
+
+    /// <summary>Everything taken off by promotions (khuyến mãi).</summary>
+    public decimal PromotionDiscountTotal => _lines.Sum(l => l.PromotionDiscount);
 
     /// <summary>Amount after line discounts, before invoice-level discounts.</summary>
     public decimal Subtotal => _lines.Sum(l => l.NetAmount);
@@ -182,6 +190,30 @@ public sealed class Sale : AuditableEntity
         line.SetDiscount(discount);
         Recalculate();
     }
+
+    /// <summary>
+    /// Prices the draft with the promotions running at <paramref name="storeLocalNow"/> (store clock). From then on every
+    /// change to the lines prices them again, exactly like the till's cart: a line with a manual discount gets no
+    /// promotion, lon and thùng of a product count together, each product takes the promotion that saves most.
+    /// </summary>
+    public void ApplyPromotions(IReadOnlyList<PromotionRule> rules, DateTime storeLocalNow)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        EnsureDraft();
+        _promotionRules = rules;
+        _promotionMoment = storeLocalNow;
+        Recalculate();
+    }
+
+    /// <summary>The promotions on this invoice with what each took off, in the order of their first line.</summary>
+    public IReadOnlyList<SalePromotionSummary> PromotionSummary() =>
+        _lines
+            .Where(l => l.PromotionId is not null)
+            .GroupBy(l => l.PromotionId!.Value)
+            .Select(g => new SalePromotionSummary(
+                g.Key, g.First().PromotionCode ?? string.Empty, g.First().PromotionName ?? string.Empty, g.Sum(l => l.PromotionDiscount)))
+            .Where(p => p.Discount > 0)
+            .ToList();
 
     public void SetInvoiceDiscount(Discount discount)
     {
@@ -445,6 +477,20 @@ public sealed class Sale : AuditableEntity
     /// <summary>Spreads invoice discount + points over lines in proportion to their net amount.</summary>
     private void Recalculate()
     {
+        if (_promotionRules is not null && IsDraft)
+        {
+            var pricing = PromotionEngine.Apply(
+                _lines.Select(l => new PricingLine(l.ProductId, l.BaseQuantity, l.GrossAmount, !l.Discount.IsNone)).ToList(),
+                _promotionRules,
+                _promotionMoment);
+            var byId = pricing.Applied.ToDictionary(a => a.PromotionId);
+            for (var i = 0; i < _lines.Count; i++)
+            {
+                var applied = pricing.LinePromotionIds[i] is { } id ? byId[id] : null;
+                _lines[i].SetPromotion(pricing.LineDiscounts[i], applied?.PromotionId, applied?.Code, applied?.Name);
+            }
+        }
+
         var invoiceLevel = Math.Min(Subtotal, InvoiceDiscountAmount + PointsDiscountAmount);
         var shares = Money.Allocate(invoiceLevel, _lines.Select(l => l.NetAmount).ToList());
         for (var i = 0; i < _lines.Count; i++)
@@ -470,6 +516,9 @@ public sealed class Sale : AuditableEntity
         }
     }
 }
+
+/// <summary>A promotion on an invoice and the total it took off.</summary>
+public sealed record SalePromotionSummary(int PromotionId, string Code, string Name, decimal Discount);
 
 /// <summary>Per-VAT-rate totals: amount including VAT, VAT portion and amount excluding VAT.</summary>
 public sealed record VatSummary(decimal VatRate, decimal AmountInclVat, decimal VatAmount, decimal AmountExclVat);

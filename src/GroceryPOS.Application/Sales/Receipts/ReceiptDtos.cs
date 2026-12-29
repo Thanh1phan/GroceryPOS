@@ -12,7 +12,12 @@ public sealed record ReceiptItem(
     decimal GrossAmount,
     string? DiscountLabel,
     decimal DiscountAmount,
-    decimal Amount);
+    decimal Amount,
+    string? PromotionCode = null,
+    decimal PromotionAmount = 0);
+
+/// <summary>A promotion on the receipt with everything it took off.</summary>
+public sealed record ReceiptPromotion(string Code, string Name, decimal Amount);
 
 public sealed record ReceiptPayment(string Label, decimal Amount, string? Reference);
 
@@ -45,8 +50,11 @@ public sealed record ReceiptData(
     bool IsReprint,
     DateTimeOffset? PrintedAt = null,
     decimal OnAccountAmount = 0,
-    decimal? DebtBalance = null)
+    decimal? DebtBalance = null,
+    IReadOnlyList<ReceiptPromotion>? Promotions = null)
 {
+    public decimal PromotionTotal => Promotions?.Sum(p => p.Amount) ?? 0;
+
     public decimal TotalQuantity => Items.Sum(i => i.Quantity);
 
     public decimal TotalDiscount => GrossAmount - Total;

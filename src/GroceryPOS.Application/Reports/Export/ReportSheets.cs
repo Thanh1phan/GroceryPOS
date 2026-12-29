@@ -49,6 +49,7 @@ public static class ReportSheets
             new("HĐ hủy", ReportColumnKind.Integer, 9),
             new("Tiền hàng", ReportColumnKind.Money, 15),
             new("Giảm giá", ReportColumnKind.Money, 13),
+            new("Trong đó KM", ReportColumnKind.Money, 13),
             new("Doanh số", ReportColumnKind.Money, 15),
             new("Phiếu trả", ReportColumnKind.Integer, 10),
             new("Hoàn trả", ReportColumnKind.Money, 13),
@@ -68,7 +69,7 @@ public static class ReportSheets
 
         static object?[] Row(RevenueRowDto r, object? first) =>
         [
-            first, r.InvoiceCount, r.VoidedCount, r.GrossAmount, r.DiscountTotal, r.SalesTotal, r.ReturnCount,
+            first, r.InvoiceCount, r.VoidedCount, r.GrossAmount, r.DiscountTotal, r.PromotionTotal, r.SalesTotal, r.ReturnCount,
             r.RefundTotal, r.NetRevenue, r.VatAmount, r.NetRevenueExclVat, r.CostOfGoods, r.GrossProfit,
             r.MarginPercent, r.WriteOffCost, r.CashCollected, r.TransferCollected, r.CardCollected, r.OnAccountSales,
             r.AverageBasket,

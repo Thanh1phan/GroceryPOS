@@ -2,6 +2,7 @@ using System.Globalization;
 using GroceryPOS.Application.Formatting;
 using GroceryPOS.Application.Sales;
 using GroceryPOS.Application.Shifts;
+using GroceryPOS.Domain.Promotions;
 using GroceryPOS.Domain.Sales;
 using GroceryPOS.Presentation.Mvp;
 
@@ -41,7 +42,8 @@ public sealed record PosBoard(
     bool IsOnAccount,
     string ChangeCaption,
     Tone ChangeTone,
-    bool CanShowTransferQr = false)
+    bool CanShowTransferQr = false,
+    string Promotions = "")
 {
     public const string ShiftMissingBlocker = "Chưa mở ca bán hàng.";
 
@@ -103,7 +105,9 @@ public sealed record PosBoard(
             IsOnAccount: cart.IsOnAccount,
             ChangeCaption: charging ? "Ghi nợ cho khách" : "Tiền thừa trả khách",
             ChangeTone: charging ? Tone.Warning : Tone.Success,
-            CanShowTransferQr: transferQr && !busy);
+            CanShowTransferQr: transferQr && !busy,
+            Promotions: PosTexts.Minus(cart.PromotionDiscountTotal)
+                + (cart.AppliedPromotions.Count > 0 ? $" ({string.Join(", ", cart.AppliedPromotions.Select(p => p.Code))})" : string.Empty));
     }
 
     /// <summary>Đang nợ / hạn mức / còn được nợ – or the debt this sale leads to while "Ghi nợ" is on.</summary>
@@ -201,7 +205,20 @@ public static class PosTexts
             return OverStock(text, line);
         }
 
+        if (line.Promotion is { } promotion)
+        {
+            text += $" · KM: {promotion.Name}";
+        }
+
         return (line.Product.HasUnits ? $"{text} · Ctrl+U bán theo {line.Product.NextUnit().Unit}" : text, Tone.Success);
+    }
+
+    /// <summary>"Bỏ khuyến mãi KM0003 … vì đã giảm giá tay" after F6 on a line that had a promotion.</summary>
+    public static string PromotionDropped(PosCartLine line, AppliedPromotion promotion)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        ArgumentNullException.ThrowIfNull(promotion);
+        return $"{line.Name}: đã giảm giá tay nên không còn áp dụng khuyến mãi {promotion.Code} · {promotion.Name} (không cộng dồn).";
     }
 
     /// <summary>"Bia Tiger: 1 thùng (= 24 lon) – 340.000 ₫" after switching units.</summary>
@@ -229,6 +246,11 @@ public static class PosTexts
     {
         ArgumentNullException.ThrowIfNull(receipt);
         var text = $"✔ {receipt.Code}: {Vnd.Format(receipt.Total)}";
+        if (receipt.PromotionDiscount > 0)
+        {
+            text += $" · KM {Vnd.Format(receipt.PromotionDiscount)}";
+        }
+
         if (receipt.Change > 0)
         {
             text += $" · Tiền thừa {Vnd.Format(receipt.Change)}";

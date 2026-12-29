@@ -2,6 +2,7 @@ using GroceryPOS.Application.Common;
 using GroceryPOS.Application.Formatting;
 using GroceryPOS.Domain.Common;
 using GroceryPOS.Domain.Partners;
+using GroceryPOS.Domain.Promotions;
 using GroceryPOS.Domain.Sales;
 
 namespace GroceryPOS.Application.Sales;
@@ -56,11 +57,26 @@ public sealed class PosCartLine
 
     public decimal DiscountAmount => Discount is { IsNone: false } d ? d.ToDomain().AmountOn(GrossAmount) : 0;
 
-    /// <summary>Amount after the line discount, before invoice discount and points.</summary>
-    public decimal NetAmount => GrossAmount - DiscountAmount;
+    /// <summary>Taken off by a promotion (worked out by <see cref="PromotionEngine"/> on every change of the cart).</summary>
+    public decimal PromotionDiscount { get; internal set; }
 
-    /// <summary>"10%" / "5.000 ₫" / empty, for the grid.</summary>
-    public string DiscountText => Discount is { IsNone: false } d ? d.ToDomain().ToString() : string.Empty;
+    /// <summary>The promotion this line takes part in (also a line bought to earn a gift), null when none.</summary>
+    public AppliedPromotion? Promotion { get; internal set; }
+
+    public bool HasPromotion => Promotion is not null;
+
+    /// <summary>Amount after the line discount and the promotion, before invoice discount and points.</summary>
+    public decimal NetAmount => GrossAmount - DiscountAmount - PromotionDiscount;
+
+    /// <summary>"10%" / "5.000 ₫" / "KM −2.000 ₫" / empty, for the grid.</summary>
+    public string DiscountText =>
+        Discount is { IsNone: false } d ? d.ToDomain().ToString()
+        : PromotionDiscount > 0 ? $"KM −{Vnd.Format(PromotionDiscount)}"
+        : Promotion is not null ? "KM"
+        : string.Empty;
+
+    /// <summary>"KM0003 · Mua 2 tặng 1", for the grid and the status line; empty when none.</summary>
+    public string PromotionText => Promotion is { } p ? $"{p.Code} · {p.Name}" : string.Empty;
 
     /// <summary>True when the cart takes the product below zero (shown as a warning; selling is still allowed by default).</summary>
     public bool ExceedsStock { get; internal set; }
@@ -79,6 +95,9 @@ public sealed class PosCart
 
     private readonly List<PosCartLine> _lines = new();
     private readonly LoyaltyPolicy _loyalty;
+    private IReadOnlyList<PromotionRule> _promotionRules = Array.Empty<PromotionRule>();
+    private Func<DateTime>? _storeClock;
+    private IReadOnlyList<AppliedPromotion> _applied = Array.Empty<AppliedPromotion>();
 
     public PosCart(LoyaltyPolicy? loyalty = null)
     {
@@ -122,6 +141,15 @@ public sealed class PosCart
     public decimal GrossAmount => _lines.Sum(l => l.GrossAmount);
 
     public decimal LineDiscountTotal => _lines.Sum(l => l.DiscountAmount);
+
+    /// <summary>Everything promotions take off the cart.</summary>
+    public decimal PromotionDiscountTotal => _lines.Sum(l => l.PromotionDiscount);
+
+    /// <summary>Promotions the cart gets now, in the order of their first line.</summary>
+    public IReadOnlyList<AppliedPromotion> AppliedPromotions => _applied;
+
+    /// <summary>Promotions running today, as last given by <see cref="SetPromotions"/>.</summary>
+    public IReadOnlyList<PromotionRule> PromotionRules => _promotionRules;
 
     public decimal Subtotal => _lines.Sum(l => l.NetAmount);
 
@@ -301,6 +329,38 @@ public sealed class PosCart
         EnsureOwned(line);
         line.Discount = Normalize(discount);
         OnChanged();
+    }
+
+    // ---- Promotions --------------------------------------------------------------------------
+
+    /// <summary>
+    /// The promotions running today and the store clock (store-local time) they are checked against. The cart is priced
+    /// again on every change, so a promotion follows lines as they are scanned, changed or removed.
+    /// </summary>
+    public void SetPromotions(IReadOnlyList<PromotionRule> rules, Func<DateTime> storeClock)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(storeClock);
+        _promotionRules = rules;
+        _storeClock = storeClock;
+        OnChanged();
+    }
+
+    /// <summary>
+    /// Prices the cart again at the current store time (a promotion's hours may have started or ended while nothing was
+    /// scanned). Returns true – after raising <see cref="Changed"/> – when the total changed.
+    /// </summary>
+    public bool Reprice()
+    {
+        var before = (Total, PromotionDiscountTotal);
+        ApplyPromotions();
+        if (before == (Total, PromotionDiscountTotal))
+        {
+            return false;
+        }
+
+        OnChanged();
+        return true;
     }
 
     // ---- Invoice level -----------------------------------------------------------------------
@@ -563,11 +623,42 @@ public sealed class PosCart
             ? []
             : [new PaymentInput(PaymentMethod, AmountPaid, PaymentMethod == PaymentMethod.Cash ? null : PaymentReference)];
 
-        return new CheckoutRequest(lines, payments, Customer?.Id, InvoiceDiscount, PointsToRedeem, Note, OnAccountAmount);
+        return new CheckoutRequest(lines, payments, Customer?.Id, InvoiceDiscount, PointsToRedeem, Note, OnAccountAmount, Total);
+    }
+
+    /// <summary>Same pricing as <see cref="Sale.ApplyPromotions"/>: the till shows exactly what checkout charges.</summary>
+    private void ApplyPromotions()
+    {
+        if (_promotionRules.Count == 0 || _storeClock is null || _lines.Count == 0)
+        {
+            foreach (var line in _lines)
+            {
+                line.PromotionDiscount = 0;
+                line.Promotion = null;
+            }
+
+            _applied = Array.Empty<AppliedPromotion>();
+            return;
+        }
+
+        var pricing = PromotionEngine.Apply(
+            _lines.Select(l => new PricingLine(l.Product.Id, l.BaseQuantity, l.GrossAmount, l.Discount is { IsNone: false })).ToList(),
+            _promotionRules,
+            _storeClock());
+        var byId = pricing.Applied.ToDictionary(a => a.PromotionId);
+        for (var i = 0; i < _lines.Count; i++)
+        {
+            _lines[i].PromotionDiscount = pricing.LineDiscounts[i];
+            _lines[i].Promotion = pricing.LinePromotionIds[i] is { } id ? byId[id] : null;
+        }
+
+        _applied = pricing.Applied;
     }
 
     private void OnChanged()
     {
+        ApplyPromotions();
+
         // Points can never be worth more than what is left to pay (e.g. after removing a line).
         if (PointsToRedeem > MaxRedeemablePoints)
         {

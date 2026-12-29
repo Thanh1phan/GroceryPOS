@@ -17,7 +17,9 @@ public sealed record ReportPeriod(DateOnly From, DateOnly To)
 /// Sales count on the day they were completed; voided invoices are left out entirely (only counted in
 /// <see cref="VoidedCount"/>). Customer returns reduce the day the goods came back, so a past day's
 /// figures never change because of a later return. <see cref="OnAccountSales"/> is the part of the day's sales put
-/// on customers' accounts (bán ghi nợ): revenue of the day, but money still to be collected.
+/// on customers' accounts (bán ghi nợ): revenue of the day, but money still to be collected. <see cref="DiscountTotal"/>
+/// is every discount given (line, invoice, points and promotions); <see cref="PromotionTotal"/> is the part of it taken
+/// off by promotions (khuyến mãi).
 /// </para>
 /// </summary>
 public sealed record RevenueRowDto(
@@ -38,7 +40,8 @@ public sealed record RevenueRowDto(
     decimal CashCollected,
     decimal TransferCollected,
     decimal CardCollected,
-    decimal OnAccountSales = 0)
+    decimal OnAccountSales = 0,
+    decimal PromotionTotal = 0)
 {
     /// <summary>Giá trị trung bình mỗi hóa đơn.</summary>
     public decimal AverageBasket => InvoiceCount == 0 ? 0 : Math.Round(SalesTotal / InvoiceCount, 0, MidpointRounding.AwayFromZero);

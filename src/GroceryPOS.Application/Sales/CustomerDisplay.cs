@@ -70,10 +70,17 @@ public sealed record CustomerDisplayState(
         var earlier = Math.Max(0, cart.Lines.Count - Math.Max(1, maxLines));
         var lines = cart.Lines
             .Skip(earlier)
-            .Select(l => new CustomerDisplayLine(l.Name, $"{FormatQuantity(l.Quantity)}{(l.Product.IsBaseUnit ? "" : $" {l.Unit}")} × {Vnd.Format(l.UnitPrice)}", Vnd.Format(l.NetAmount)))
+            .Select(l => new CustomerDisplayLine(
+                l.Name,
+                $"{FormatQuantity(l.Quantity)}{(l.Product.IsBaseUnit ? "" : $" {l.Unit}")} × {Vnd.Format(l.UnitPrice)}"
+                    + (l.PromotionDiscount > 0 ? $" · KM −{Vnd.Format(l.PromotionDiscount)}" : string.Empty),
+                Vnd.Format(l.NetAmount)))
             .ToList();
 
-        var discount = cart.TotalDiscount > 0 ? $"Tiết kiệm {Vnd.Format(cart.TotalDiscount)}" : null;
+        var discount = cart.TotalDiscount <= 0 ? null
+            : cart.PromotionDiscountTotal > 0
+                ? $"Tiết kiệm {Vnd.Format(cart.TotalDiscount)} (khuyến mãi {Vnd.Format(cart.PromotionDiscountTotal)})"
+                : $"Tiết kiệm {Vnd.Format(cart.TotalDiscount)}";
         string? member = null;
         if (cart.Customer is { } customer)
         {
@@ -86,7 +93,8 @@ public sealed record CustomerDisplayState(
             CustomerDisplayMode.Shopping,
             string.IsNullOrWhiteSpace(storeName) ? "Xin chào quý khách!" : storeName.Trim(),
             last.Name,
-            $"{FormatQuantity(last.Quantity)} {last.Unit} × {Vnd.Format(last.UnitPrice)} = {Vnd.Format(last.NetAmount)}",
+            $"{FormatQuantity(last.Quantity)} {last.Unit} × {Vnd.Format(last.UnitPrice)} = {Vnd.Format(last.NetAmount)}"
+                + (last.Promotion is { } promotion ? $" · KM: {promotion.Name}" : string.Empty),
             lines,
             $"{cart.Lines.Count} mặt hàng · SL {FormatQuantity(cart.TotalQuantity)}",
             discount,

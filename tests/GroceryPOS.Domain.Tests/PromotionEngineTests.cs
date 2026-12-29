@@ -103,7 +103,9 @@ public class PromotionEngineTests
         // Mua 2 mì tặng 1 trứng: 5 gói earn 2 trứng, only 1 trứng taken.
         var result = Price([Noodles(5), Eggs(1)], BuyGet(7, Mi, 2, Trung, 1));
 
-        Assert.Equal([0m, 3_500m], result.LineDiscounts);
+        // The 3.500 ₫ saving is shared by the 2 gói that earned the gift (8.000 ₫) and the egg, by value.
+        Assert.Equal([2_435m, 1_065m], result.LineDiscounts);
+        Assert.Equal(3_500m, result.TotalDiscount);
         Assert.Equal([7, 7], result.LinePromotionIds); // the bought noodles belong to the promotion too
         var applied = Assert.Single(result.Applied);
         Assert.Equal([0, 1], applied.LineIndexes);
@@ -111,6 +113,17 @@ public class PromotionEngineTests
 
         Assert.Equal(0m, Price([Noodles(5)], BuyGet(7, Mi, 2, Trung, 1)).TotalDiscount); // gift not scanned
         Assert.Equal(0m, Price([Noodles(1), Eggs(1)], BuyGet(7, Mi, 2, Trung, 1)).TotalDiscount); // not enough bought
+    }
+
+    [Fact]
+    public void Gift_saving_is_shared_only_with_the_units_bought_to_earn_it()
+    {
+        // 5 gói earn 2 trứng, 2 trứng taken: the 4 gói used (16.000 ₫) and the gifts (7.000 ₫) share the 7.000 ₫ saving.
+        var result = Price([Noodles(5), Eggs(2)], BuyGet(7, Mi, 2, Trung, 1));
+
+        Assert.Equal(7_000m, result.TotalDiscount);
+        Assert.Equal([4_870m, 2_130m], result.LineDiscounts);
+        Assert.Equal(2m, Assert.Single(result.Applied).FreeQuantity);
     }
 
     [Theory]

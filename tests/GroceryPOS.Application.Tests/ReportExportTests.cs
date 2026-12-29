@@ -50,6 +50,21 @@ public sealed class ReportExportTests
         Assert.Equal(60_000m, sheet.Totals[profitColumn]);
         Assert.Equal(ReportColumnKind.Percent, sheet.Columns[IndexOf(sheet, "Tỷ suất LN")].Kind);
         Assert.Equal(ReportColumnKind.Date, sheet.Columns[0].Kind);
+        Assert.Equal(IndexOf(sheet, "Giảm giá") + 1, IndexOf(sheet, "Trong đó KM"));
+        Assert.Equal(sheet.Columns.Count, sheet.Totals.Count);
+    }
+
+    [Fact]
+    public void Revenue_sheet_shows_the_promotions_inside_the_discounts()
+    {
+        var report = Revenue();
+        var withPromotions = report with { Totals = report.Totals with { DiscountTotal = 15_000, PromotionTotal = 12_000 } };
+
+        var sheet = ReportSheets.Revenue(withPromotions, Header);
+
+        Assert.Equal(15_000m, sheet.Totals![IndexOf(sheet, "Giảm giá")]);
+        Assert.Equal(12_000m, sheet.Totals[IndexOf(sheet, "Trong đó KM")]);
+        Assert.Equal(ReportColumnKind.Money, sheet.Columns[IndexOf(sheet, "Trong đó KM")].Kind);
     }
 
     [Fact]

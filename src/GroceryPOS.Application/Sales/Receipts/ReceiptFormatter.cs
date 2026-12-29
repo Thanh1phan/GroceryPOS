@@ -124,6 +124,11 @@ public static class ReceiptFormatter
             {
                 AddPair($"{indent}{item.DiscountLabel ?? "Giảm giá"}", Minus(item.DiscountAmount));
             }
+
+            if (item.PromotionAmount > 0)
+            {
+                AddPair($"{indent}Khuyến mãi {item.PromotionCode}".TrimEnd(), Minus(item.PromotionAmount));
+            }
         }
 
         // ---- Totals -------------------------------------------------------------------------------
@@ -132,6 +137,11 @@ public static class ReceiptFormatter
         if (receipt.LineDiscountTotal > 0)
         {
             AddPair("Giảm giá mặt hàng", Minus(receipt.LineDiscountTotal));
+        }
+
+        foreach (var promotion in receipt.Promotions ?? [])
+        {
+            AddPair($"KM {promotion.Code} {promotion.Name}", Minus(promotion.Amount));
         }
 
         if (receipt.InvoiceDiscountAmount > 0)
@@ -149,6 +159,11 @@ public static class ReceiptFormatter
         }
 
         AddPair("TỔNG THANH TOÁN", Vnd.Format(receipt.Total), ReceiptLineStyle.Bold);
+        if (receipt.PromotionTotal > 0 && receipt.Status != SaleStatus.Voided)
+        {
+            AddCentered($"Quý khách đã tiết kiệm {Vnd.Format(receipt.TotalDiscount)}");
+        }
+
         foreach (var payment in receipt.Payments)
         {
             AddPair(payment.Label, Vnd.FormatNumber(payment.Amount));

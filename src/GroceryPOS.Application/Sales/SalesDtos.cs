@@ -28,7 +28,9 @@ public sealed record PaymentInput(PaymentMethod Method, decimal Amount, string? 
 /// <summary>
 /// Everything the POS screen sends when the cashier presses "Thanh toán". <paramref name="OnAccountAmount"/> is the part
 /// of the total put on the customer's account (bán ghi nợ, needs <c>sales.credit</c> and a customer with enough credit
-/// left); payments plus that amount must then equal the total exactly.
+/// left); payments plus that amount must then equal the total exactly. <paramref name="ExpectedTotal"/> is the total
+/// the till showed (promotions included): when the invoice comes out different – a promotion's hours ended, a price
+/// changed – nothing is saved and <see cref="SaleErrors.TotalChanged"/> is returned.
 /// </summary>
 public sealed record CheckoutRequest(
     IReadOnlyList<CheckoutLine> Lines,
@@ -37,7 +39,8 @@ public sealed record CheckoutRequest(
     DiscountInput? InvoiceDiscount = null,
     int PointsToRedeem = 0,
     string? Note = null,
-    decimal OnAccountAmount = 0)
+    decimal OnAccountAmount = 0,
+    decimal? ExpectedTotal = null)
 {
     public bool HasDiscounts =>
         (InvoiceDiscount is { IsNone: false }) || Lines.Any(l => l.Discount is { IsNone: false });
@@ -61,7 +64,8 @@ public sealed record CheckoutReceipt(
     int? CustomerPointsBalance,
     IReadOnlyList<LowStockAlert> LowStockAlerts,
     decimal OnAccountAmount = 0,
-    decimal? CustomerDebtBalance = null);
+    decimal? CustomerDebtBalance = null,
+    decimal PromotionDiscount = 0);
 
 /// <summary>
 /// Compact product info for the POS quick search / barcode scan, in the unit being sold: <see cref="Unit"/>,

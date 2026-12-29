@@ -57,8 +57,9 @@ public sealed class PromotionPricing
 /// <item>Giá khuyến mãi: the line costs base quantity × promotional price when that is cheaper than what it costs now
 /// (a thùng already cheaper than its cans at the promotional price keeps its own price).</item>
 /// <item>Mua X tặng Y (same product): of every X + Y units in the cart, Y are free. With another gift product: every X
-/// units bought make Y units of the gift free, up to the gift units actually in the cart. Free units are valued at
-/// the average price paid per base unit of the gift's lines. Units are whole: 2,5 kg counts as 2.</item>
+/// units bought make Y units of the gift free, up to the gift units actually in the cart; the saving is then shared by
+/// the bought units that earned the gift and the gift itself, by value (so a return refunds what was really paid). Free
+/// units are valued at the average price paid per base unit of the gift's lines. Units are whole: 2,5 kg counts as 2.</item>
 /// <item>Giá combo: as many whole combos as the cart holds are charged the combo price instead of their regular value;
 /// the saving is spread over the combo's products by their value.</item>
 /// </list>
@@ -221,9 +222,27 @@ public static class PromotionEngine
         }
 
         var saving = Math.Min(Money.Round(free * gifts.Gross / gifts.Quantity), gifts.Gross);
-        return saving <= 0
-            ? null
-            : new Candidate(rule, saving, new() { [gift.ProductId] = saving }, products, FreeQuantity: free);
+        if (saving <= 0)
+        {
+            return null;
+        }
+
+        if (buy.ProductId == gift.ProductId)
+        {
+            return new Candidate(rule, saving, new() { [gift.ProductId] = saving }, products, FreeQuantity: free);
+        }
+
+        // Another product as the gift: the saving is shared by the units bought to earn it and the gift, by value, so a
+        // customer who brings back only the bought goods does not get their full price back while keeping the gift free.
+        var sets = Math.Ceiling(free / gift.Quantity);
+        var boughtValue = Math.Min(sets * buy.Quantity, bought.Quantity) * bought.Gross / bought.Quantity;
+        var split = Money.Allocate(saving, [boughtValue, saving]);
+        var byProduct = new Dictionary<int, decimal>
+        {
+            [buy.ProductId] = Math.Min(split[0], bought.Gross),
+            [gift.ProductId] = Math.Min(split[1], gifts.Gross),
+        };
+        return new Candidate(rule, byProduct.Values.Sum(), byProduct, products, FreeQuantity: free);
     }
 
     private static Candidate? Combo(PromotionRule rule, IReadOnlyDictionary<int, Group> groups)

@@ -54,6 +54,22 @@ public sealed class SaleLine : Entity
     public decimal Quantity { get; private set; }
     public Discount Discount { get; private set; } = Discount.None;
 
+    /// <summary>
+    /// Taken off by a promotion (khuyến mãi) at the till, whole đồng; 0 when none. Worked out by the
+    /// <see cref="Promotions.PromotionEngine"/> while the sale is a draft and kept with the invoice afterwards, so returns
+    /// refund the promoted price.
+    /// </summary>
+    public decimal PromotionDiscount { get; private set; }
+
+    /// <summary>The promotion this line took part in (snapshot: id, code and name at the time of sale).</summary>
+    public int? PromotionId { get; private set; }
+
+    public string? PromotionCode { get; private set; }
+
+    public string? PromotionName { get; private set; }
+
+    public bool HasPromotion => PromotionId is not null;
+
     /// <summary>Share of the invoice-level discount (and points redemption) allocated to this line at completion.</summary>
     public decimal AllocatedDiscount { get; private set; }
 
@@ -85,8 +101,8 @@ public sealed class SaleLine : Entity
 
     public decimal LineDiscountAmount => Discount.AmountOn(GrossAmount);
 
-    /// <summary>Amount after the line discount (before invoice-level discounts).</summary>
-    public decimal NetAmount => GrossAmount - LineDiscountAmount;
+    /// <summary>Amount after the line discount and the promotion (before invoice-level discounts).</summary>
+    public decimal NetAmount => GrossAmount - LineDiscountAmount - PromotionDiscount;
 
     /// <summary>Final amount the customer pays for this line, VAT included.</summary>
     public decimal FinalAmount => NetAmount - AllocatedDiscount;
@@ -197,4 +213,17 @@ public sealed class SaleLine : Entity
     internal void SetDiscount(Discount discount) => Discount = discount ?? Discount.None;
 
     internal void SetAllocatedDiscount(decimal amount) => AllocatedDiscount = amount;
+
+    internal void SetPromotion(decimal discount, int? promotionId, string? code, string? name)
+    {
+        if (discount < 0 || discount != Money.Round(discount) || discount > GrossAmount - LineDiscountAmount)
+        {
+            throw new DomainException("sale.promotion", $"Khuyến mãi của \"{ProductName}\" không hợp lệ.");
+        }
+
+        PromotionDiscount = promotionId is null ? 0 : discount;
+        PromotionId = promotionId;
+        PromotionCode = promotionId is null ? null : code;
+        PromotionName = promotionId is null ? null : name;
+    }
 }

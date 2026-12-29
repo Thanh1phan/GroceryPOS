@@ -88,6 +88,45 @@ public sealed class PersistenceRoundTripTests : IDisposable
     }
 
     [Fact]
+    public async Task Promotions_on_sale_lines_round_trip_and_keep_the_invoice_total()
+    {
+        int saleId;
+        decimal total;
+        await using (var context = _db.CreateContext())
+        {
+            var (cashier, products, _) = await SeedAsync(context);
+            var week = GroceryPOS.Domain.Promotions.PromotionSchedule.Create(new DateOnly(2026, 10, 12), new DateOnly(2026, 10, 18));
+            var rule = new GroceryPOS.Domain.Promotions.PromotionRule(
+                42, "KM0042", "Mua 2 tặng 1", GroceryPOS.Domain.Promotions.PromotionType.BuyXGetY, week,
+                [GroceryPOS.Domain.Promotions.PromotionItemSpec.Buy(products[2].Id, 2), GroceryPOS.Domain.Promotions.PromotionItemSpec.Gift(products[2].Id, 1)]);
+            var sale = new Sale("HD261016-0009", cashier.Id, new DateTimeOffset(2026, 10, 16, 9, 30, 0, Vietnam));
+            sale.ApplyPromotions([rule], new DateTime(2026, 10, 16, 9, 30, 0));
+            sale.AddItem(products[0], 1);
+            sale.AddItem(products[2], 3);
+            sale.AddPayment(PaymentMethod.Cash, sale.Total);
+            sale.Complete(sale.SaleDate, LoyaltyPolicy.Default);
+            Assert.True(sale.PromotionDiscountTotal > 0);
+            context.Sales.Add(sale);
+            await context.SaveChangesAsync();
+            (saleId, total) = (sale.Id, sale.Total);
+        }
+
+        await using (var context = _db.CreateContext())
+        {
+            var sale = await context.Sales.SingleAsync(s => s.Id == saleId);
+            var promoted = sale.Lines[1];
+
+            Assert.Equal((42, "KM0042", "Mua 2 tặng 1"), (promoted.PromotionId!.Value, promoted.PromotionCode, promoted.PromotionName));
+            Assert.Equal(promoted.UnitPrice, promoted.PromotionDiscount); // one of three free
+            Assert.Null(sale.Lines[0].PromotionId);
+            Assert.Equal(0m, sale.Lines[0].PromotionDiscount);
+            Assert.Equal(total, sale.Total);
+            Assert.Equal(sale.Total, sale.Lines.Sum(l => l.FinalAmount));
+            Assert.Equal("KM0042", Assert.Single(sale.PromotionSummary()).Code);
+        }
+    }
+
+    [Fact]
     public async Task Period_filters_on_dates_run_in_sqlite_across_utc_offsets()
     {
         await using (var context = _db.CreateContext())

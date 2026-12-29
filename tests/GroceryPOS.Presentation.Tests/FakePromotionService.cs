@@ -52,8 +52,18 @@ internal sealed class FakePromotionService : IPromotionService
             : Result.Success(dto with { Status = PromotionStatus.Stopped }));
     }
 
-    public Task<Result<IReadOnlyList<PromotionRule>>> ListForTodayAsync(CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Not used by the Khuyến mãi screen.");
+    /// <summary>What the till gets as today's promotions.</summary>
+    public List<PromotionRule> Today { get; } = new();
+
+    public Error? TodayFailsWith { get; set; }
+
+    public Task<Result<IReadOnlyList<PromotionRule>>> ListForTodayAsync(CancellationToken cancellationToken = default)
+    {
+        Calls.Add("today");
+        return Task.FromResult(TodayFailsWith is { } e
+            ? Result.Failure<IReadOnlyList<PromotionRule>>(e)
+            : Result.Success<IReadOnlyList<PromotionRule>>(Today.ToList()));
+    }
 
     private static PromotionDto ToDto(int id, SavePromotionRequest r) =>
         new(id, $"KM{id:0000}", r.Name, r.Type, r.StartDate, r.EndDate, r.Days, r.StartTime, r.EndTime,
