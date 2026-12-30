@@ -189,11 +189,12 @@ public sealed class Product : AuditableEntity
     /// <summary>
     /// Applies a stock movement (positive = in, negative = out). Stock may not go negative
     /// unless <paramref name="allowNegative"/> is set (e.g. selling before goods receipt is entered).
+    /// An increase is always allowed: goods received after overselling bring a negative stock back up.
     /// </summary>
     public void AdjustStock(decimal delta, bool allowNegative = false)
     {
         var next = StockQuantity + delta;
-        if (next < 0 && !allowNegative)
+        if (delta < 0 && next < 0 && !allowNegative)
         {
             throw new DomainException("product.stock", $"Không đủ tồn kho cho \"{Name}\" (còn {StockQuantity:0.##}).");
         }

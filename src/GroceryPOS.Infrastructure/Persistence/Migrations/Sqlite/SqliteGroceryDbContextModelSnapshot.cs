@@ -378,6 +378,48 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.Sqlite
                     b.ToTable("Users", (string)null);
                 });
 
+            modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockLot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LotNumber")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ReceivedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("ReceivedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReferenceCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiryDate");
+
+                    b.HasIndex("ReferenceCode");
+
+                    b.HasIndex("ProductId", "Quantity");
+
+                    b.ToTable("StockLots", (string)null);
+                });
+
             modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockMovement", b =>
                 {
                     b.Property<int>("Id")
@@ -428,6 +470,31 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.Sqlite
                     b.HasIndex("ProductId", "Timestamp");
 
                     b.ToTable("StockMovements", (string)null);
+                });
+
+            modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockMovementLot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("StockLotId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("StockMovementId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StockLotId");
+
+                    b.HasIndex("StockMovementId");
+
+                    b.ToTable("StockMovementLots", (string)null);
                 });
 
             modelBuilder.Entity("GroceryPOS.Domain.Partners.Customer", b =>
@@ -902,8 +969,15 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.Sqlite
                         .HasPrecision(18, 3)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("GoodsReceiptId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("LotNumber")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
 
                     b.Property<decimal?>("NewSellPrice")
                         .HasPrecision(18, 3)
@@ -1733,6 +1807,17 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.Sqlite
                     b.Navigation("Role");
                 });
 
+            modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockLot", b =>
+                {
+                    b.HasOne("GroceryPOS.Domain.Catalog.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+                });
+
             modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockMovement", b =>
                 {
                     b.HasOne("GroceryPOS.Domain.Catalog.Product", "Product")
@@ -1747,6 +1832,23 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.Sqlite
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Product");
+                });
+
+            modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockMovementLot", b =>
+                {
+                    b.HasOne("GroceryPOS.Domain.Inventory.StockLot", "Lot")
+                        .WithMany()
+                        .HasForeignKey("StockLotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GroceryPOS.Domain.Inventory.StockMovement", null)
+                        .WithMany("Lots")
+                        .HasForeignKey("StockMovementId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Lot");
                 });
 
             modelBuilder.Entity("GroceryPOS.Domain.Partners.CustomerDebtTransaction", b =>
@@ -2086,6 +2188,11 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.Sqlite
             modelBuilder.Entity("GroceryPOS.Domain.Identity.Role", b =>
                 {
                     b.Navigation("Permissions");
+                });
+
+            modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockMovement", b =>
+                {
+                    b.Navigation("Lots");
                 });
 
             modelBuilder.Entity("GroceryPOS.Domain.Promotions.Promotion", b =>

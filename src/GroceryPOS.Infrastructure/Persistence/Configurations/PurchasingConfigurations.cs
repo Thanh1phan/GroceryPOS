@@ -1,5 +1,6 @@
 using GroceryPOS.Domain.Catalog;
 using GroceryPOS.Domain.Identity;
+using GroceryPOS.Domain.Inventory;
 using GroceryPOS.Domain.Partners;
 using GroceryPOS.Domain.Purchasing;
 using Microsoft.EntityFrameworkCore;
@@ -39,6 +40,7 @@ internal sealed class GoodsReceiptLineConfiguration : IEntityTypeConfiguration<G
         builder.Property(l => l.Unit).HasMaxLength(20).IsRequired();
         builder.Property(l => l.UnitFactor).HasDefaultValue(1); // receipts from before receiving by the case
         builder.Property(l => l.BaseUnit).HasMaxLength(20);
+        builder.Property(l => l.LotNumber).HasMaxLength(StockLot.LotNumberLength);
         builder.References<GoodsReceiptLine, Product>(l => l.ProductId);
     }
 }

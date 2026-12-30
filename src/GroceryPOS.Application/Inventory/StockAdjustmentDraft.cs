@@ -71,7 +71,7 @@ public sealed class StockAdjustmentDraft
                 return "Nhập số lượng điều chỉnh lớn hơn 0.";
             }
 
-            if (BalanceAfter < 0)
+            if (SignedQuantity < 0 && BalanceAfter < 0)
             {
                 return $"Tồn kho hiện chỉ còn {FormatQty(Math.Max(0, Product.StockQuantity))} {Product.Unit}, không thể giảm {FormatQty(Quantity)}.";
             }

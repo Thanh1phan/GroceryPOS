@@ -17,10 +17,16 @@ public enum GoodsReceiptLineField
     UnitCost,
     Discount,
     NewSellPrice,
+    LotNumber,
+    ExpiryDate,
 }
 
-/// <summary>What the line editor boxes hold (half-typed values already committed).</summary>
-public sealed record GoodsReceiptLineEdit(decimal Quantity, decimal UnitCost, decimal Discount, decimal? NewSellPrice);
+/// <summary>
+/// What the line editor boxes hold (half-typed values already committed). <see cref="ExpiryText"/> is the hạn sử dụng as
+/// typed (read by <see cref="ExpiryDateText"/>).
+/// </summary>
+public sealed record GoodsReceiptLineEdit(
+    decimal Quantity, decimal UnitCost, decimal Discount, decimal? NewSellPrice, string? LotNumber = null, string? ExpiryText = null);
 
 /// <summary>A supplier in the editor's drop-down.</summary>
 public sealed record GoodsReceiptSupplierOption(int Id, string Display);
@@ -88,10 +94,19 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
     private GoodsReceiptDraft? _draft;
     private IReadOnlyList<SupplierDto> _suppliers = [];
 
-    public GoodsReceiptEditorPresenter(IServiceScopeFactory scopeFactory)
+    private readonly TimeProvider _clock;
+    private readonly TimeSpan _storeOffset;
+
+    public GoodsReceiptEditorPresenter(IServiceScopeFactory scopeFactory, TimeProvider? clock = null)
         : base(scopeFactory)
     {
+        _clock = clock ?? TimeProvider.System;
+        using var scope = scopeFactory.CreateScope();
+        _storeOffset = (scope.ServiceProvider.GetService<SalesOptions>() ?? SalesOptions.Default).StoreUtcOffset;
     }
+
+    /// <summary>The store's date: a hạn sử dụng before it is refused.</summary>
+    public DateOnly Today => StoreCalendar.DateOf(_clock.GetUtcNow(), _storeOffset);
 
     public GoodsReceiptDraft Draft => _draft ?? throw new InvalidOperationException("Call For(draft, suppliers) before using the presenter.");
 
@@ -133,7 +148,7 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
         (Draft.Code is { } code ? $"Phiếu nhập {code} · Phiếu tạm" : "Phiếu nhập hàng mới") + (Draft.IsDirty ? " *" : string.Empty);
 
     public string HintText =>
-        "Giá nhập mặc định là giá NCC tính lần trước (theo từng đơn vị), chưa có thì giá vốn hiện tại; sửa ở khung bên phải. Quét mã thùng hoặc Ctrl+U để nhập theo thùng / lốc. Tồn kho chỉ tăng khi hoàn thành phiếu.";
+        "Giá nhập mặc định là giá NCC tính lần trước (theo từng đơn vị), chưa có thì giá vốn hiện tại; sửa ở khung bên phải. Quét mã thùng hoặc Ctrl+U để nhập theo thùng / lốc; Ctrl+H ghi hạn sử dụng (và số lô) của dòng. Tồn kho chỉ tăng khi hoàn thành phiếu.";
 
     public string NewPriceCaption => Draft.CanChangePrices ? "Giá bán mới (để trống = giữ nguyên)" : "Giá bán mới (cần quyền đổi giá)";
 
@@ -441,12 +456,29 @@ public sealed class GoodsReceiptEditorPresenter : Presenter<IGoodsReceiptEditorV
         }
 
         var input = View.ReadLineInput();
+
+        // Lot and expiry are checked first so a rejected value leaves the whole line as it was.
+        if (!ExpiryDateText.TryParse(input.ExpiryText, out var expiry))
+        {
+            View.ShowLineError(GoodsReceiptLineField.ExpiryDate, ExpiryDateText.Hint);
+            return false;
+        }
+
+        if (GoodsReceiptDraft.CheckLot(line.ProductName, input.LotNumber, expiry, Today) is { } lotError)
+        {
+            var field = lotError.Message.Contains("Số lô", StringComparison.Ordinal) ? GoodsReceiptLineField.LotNumber : GoodsReceiptLineField.ExpiryDate;
+            View.ShowLineError(field, lotError.Message);
+            return false;
+        }
+
         var result = Draft.UpdateLine(line.ProductId, input.Quantity, input.UnitCost, input.Discount, input.NewSellPrice);
         if (result.IsFailure)
         {
             View.ShowLineError(FieldFor(result.Error.Message), result.Error.Message);
             return false;
         }
+
+        Draft.SetLot(line.ProductId, input.LotNumber, expiry, Today);
 
         View.RenderLines(line);
         if (backToScan)

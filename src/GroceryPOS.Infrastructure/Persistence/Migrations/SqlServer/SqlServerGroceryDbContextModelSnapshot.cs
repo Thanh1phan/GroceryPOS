@@ -399,6 +399,50 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                     b.ToTable("Users", (string)null);
                 });
 
+            modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockLot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("LotNumber")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<decimal>("ReceivedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("ReferenceCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiryDate");
+
+                    b.HasIndex("ReferenceCode");
+
+                    b.HasIndex("ProductId", "Quantity");
+
+                    b.ToTable("StockLots", (string)null);
+                });
+
             modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockMovement", b =>
                 {
                     b.Property<int>("Id")
@@ -451,6 +495,33 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                     b.HasIndex("ProductId", "Timestamp");
 
                     b.ToTable("StockMovements", (string)null);
+                });
+
+            modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockMovementLot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<int>("StockLotId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StockMovementId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StockLotId");
+
+                    b.HasIndex("StockMovementId");
+
+                    b.ToTable("StockMovementLots", (string)null);
                 });
 
             modelBuilder.Entity("GroceryPOS.Domain.Partners.Customer", b =>
@@ -941,8 +1012,15 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)");
 
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("date");
+
                     b.Property<int>("GoodsReceiptId")
                         .HasColumnType("int");
+
+                    b.Property<string>("LotNumber")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<decimal?>("NewSellPrice")
                         .HasPrecision(18, 3)
@@ -1794,6 +1872,17 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                     b.Navigation("Role");
                 });
 
+            modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockLot", b =>
+                {
+                    b.HasOne("GroceryPOS.Domain.Catalog.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+                });
+
             modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockMovement", b =>
                 {
                     b.HasOne("GroceryPOS.Domain.Catalog.Product", "Product")
@@ -1808,6 +1897,23 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Product");
+                });
+
+            modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockMovementLot", b =>
+                {
+                    b.HasOne("GroceryPOS.Domain.Inventory.StockLot", "Lot")
+                        .WithMany()
+                        .HasForeignKey("StockLotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GroceryPOS.Domain.Inventory.StockMovement", null)
+                        .WithMany("Lots")
+                        .HasForeignKey("StockMovementId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Lot");
                 });
 
             modelBuilder.Entity("GroceryPOS.Domain.Partners.CustomerDebtTransaction", b =>
@@ -2147,6 +2253,11 @@ namespace GroceryPOS.Infrastructure.Persistence.Migrations.SqlServer
             modelBuilder.Entity("GroceryPOS.Domain.Identity.Role", b =>
                 {
                     b.Navigation("Permissions");
+                });
+
+            modelBuilder.Entity("GroceryPOS.Domain.Inventory.StockMovement", b =>
+                {
+                    b.Navigation("Lots");
                 });
 
             modelBuilder.Entity("GroceryPOS.Domain.Promotions.Promotion", b =>

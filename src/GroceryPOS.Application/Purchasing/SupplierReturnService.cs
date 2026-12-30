@@ -1,6 +1,7 @@
 using GroceryPOS.Application.Abstractions;
 using GroceryPOS.Application.Authentication;
 using GroceryPOS.Application.Common;
+using GroceryPOS.Application.Inventory;
 using GroceryPOS.Application.Formatting;
 using GroceryPOS.Application.Sales;
 using GroceryPOS.Domain.Auditing;
@@ -43,6 +44,7 @@ public sealed class SupplierReturnService : ISupplierReturnService
     private readonly IAuditService _audit;
     private readonly TimeProvider _clock;
     private readonly SalesOptions _options;
+    private readonly IStockLotRepository? _lots;
 
     public SupplierReturnService(
         ISupplierReturnRepository returns,
@@ -54,9 +56,11 @@ public sealed class SupplierReturnService : ISupplierReturnService
         ICurrentUser currentUser,
         IAuditService audit,
         TimeProvider clock,
-        SalesOptions? options = null)
+        SalesOptions? options = null,
+        IStockLotRepository? lots = null)
     {
         _returns = returns;
+        _lots = lots;
         _receipts = receipts;
         _suppliers = suppliers;
         _products = products;
@@ -202,8 +206,15 @@ public sealed class SupplierReturnService : ISupplierReturnService
 
         var ret = posting.Return;
         _returns.Add(ret);
+
+        // Goods returned against a receipt leave its own lots first; otherwise untracked stock, then FEFO.
+        var lots = await LotBook.LoadAsync(_lots, posting.Movements.Select(m => m.ProductId), cancellationToken);
+        var receiptLots = receipt is not null && _lots is not null
+            ? await _lots.ListByReferenceAsync(receipt.Code, cancellationToken)
+            : [];
         foreach (var movement in posting.Movements)
         {
+            lots.Consume(movement, receiptLots.Where(l => l.ProductId == movement.ProductId));
             _movements.Add(movement);
         }
 

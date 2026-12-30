@@ -26,6 +26,9 @@ public interface IInventoryService
     /// <summary>Stock card of one product for a period. Requires <c>inventory.view</c>.</summary>
     Task<Result<StockLedger>> GetLedgerAsync(int productId, DateTimeOffset? from = null, DateTimeOffset? to = null, CancellationToken cancellationToken = default);
 
+    /// <summary>A product's stock by lot (FEFO order) and the untracked rest. Requires <c>inventory.view</c>.</summary>
+    Task<Result<ProductLots>> GetLotsAsync(int productId, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Every product with stock, minimum level and value at cost, sorted by name. Requires <c>inventory.view</c>
     /// or <c>purchases.manage</c> (the goods receipt editor scans against this list).
@@ -47,6 +50,7 @@ public sealed class InventoryService : IInventoryService
     private readonly IAuditService _audit;
     private readonly TimeProvider _clock;
     private readonly SalesOptions _options;
+    private readonly IStockLotRepository? _lots;
 
     public InventoryService(
         IProductRepository products,
@@ -55,9 +59,11 @@ public sealed class InventoryService : IInventoryService
         ICurrentUser currentUser,
         IAuditService audit,
         TimeProvider clock,
-        SalesOptions? options = null)
+        SalesOptions? options = null,
+        IStockLotRepository? lots = null)
     {
         _products = products;
+        _lots = lots;
         _movements = movements;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
@@ -96,6 +102,12 @@ public sealed class InventoryService : IInventoryService
         catch (DomainException ex)
         {
             return SaleErrors.From(ex);
+        }
+
+        // A decrease leaves untracked stock first, then the lots FEFO; an increase is untracked.
+        if (!movement.IsInbound)
+        {
+            (await LotBook.LoadAsync(_lots, [product.Id], cancellationToken)).Consume(movement);
         }
 
         _movements.Add(movement);
@@ -158,6 +170,7 @@ public sealed class InventoryService : IInventoryService
         var code = StockCountCode(now);
         var userId = _currentUser.Session!.UserId;
         var results = new List<StockCountLineResult>(request.Lines.Count);
+        var lots = await LotBook.LoadAsync(_lots, request.Lines.Select(l => l.ProductId), cancellationToken);
 
         foreach (var line in request.Lines)
         {
@@ -169,8 +182,14 @@ public sealed class InventoryService : IInventoryService
             var variance = counted - product.StockQuantity;
             if (variance != 0)
             {
-                _movements.Add(StockMovement.Apply(
-                    product, StockMovementType.StockCount, variance, now, userId, code, note: request.Note, allowNegative: true));
+                var movement = StockMovement.Apply(
+                    product, StockMovementType.StockCount, variance, now, userId, code, note: request.Note, allowNegative: true);
+                if (!movement.IsInbound)
+                {
+                    lots.Consume(movement);
+                }
+
+                _movements.Add(movement);
             }
         }
 
@@ -184,6 +203,34 @@ public sealed class InventoryService : IInventoryService
                 $"{results.Count} sản phẩm, lệch {result.MismatchCount}, thiếu {Vnd.Format(-result.ShortageValue)}, thừa {Vnd.Format(result.SurplusValue)}"));
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return result;
+    }
+
+    public async Task<Result<ProductLots>> GetLotsAsync(int productId, CancellationToken cancellationToken = default)
+    {
+        if (Authorize(Permissions.InventoryView) is { } denied)
+        {
+            return denied;
+        }
+
+        var product = await _products.GetByIdAsync(productId, cancellationToken);
+        if (product is null)
+        {
+            return InventoryErrors.ProductNotFound(productId);
+        }
+
+        var lots = _lots is null ? [] : await _lots.ListOpenByProductsAsync([productId], cancellationToken);
+        var today = StoreCalendar.DateOf(_clock.GetUtcNow(), _options.StoreUtcOffset);
+        return new ProductLots(
+            product.Id,
+            product.Code,
+            product.Name,
+            product.Unit,
+            product.StockQuantity,
+            StockLots.UntrackedQuantity(product.StockQuantity, lots),
+            StockLots.FefoOrder(lots)
+                .Select(l => new StockLotDto(
+                    l.Id, l.LotNumber, l.ExpiryDate, l.ReceivedAt, l.ReferenceCode, l.ReceivedQuantity, l.Quantity, l.DaysToExpiry(today)))
+                .ToList());
     }
 
     public async Task<Result<StockLedger>> GetLedgerAsync(

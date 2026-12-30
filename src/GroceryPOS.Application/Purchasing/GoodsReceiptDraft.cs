@@ -3,6 +3,8 @@ using GroceryPOS.Application.Formatting;
 using GroceryPOS.Application.Inventory;
 using GroceryPOS.Application.Sales;
 using GroceryPOS.Domain.Catalog;
+using GroceryPOS.Domain.Common;
+using GroceryPOS.Domain.Inventory;
 using GroceryPOS.Domain.Purchasing;
 using GroceryPOS.Domain.Sales;
 
@@ -141,6 +143,15 @@ public sealed class GoodsReceiptDraftLine
     public decimal? NewSellPrice { get; internal set; }
 
     public decimal AllocatedDiscount { get; internal set; }
+
+    /// <summary>Số lô (upper-cased); null when not written.</summary>
+    public string? LotNumber { get; internal set; }
+
+    /// <summary>Hạn sử dụng; null when the goods have none or it was not written.</summary>
+    public DateOnly? ExpiryDate { get; internal set; }
+
+    /// <summary>"A123 · 15/01/2027" for the grid; empty without a lot.</summary>
+    public string LotDisplay => string.Join(" · ", new[] { LotNumber, ExpiryDate?.ToString("dd/MM/yyyy", Vnd.Culture) }.Where(s => s is not null));
 
     public decimal GrossAmount => Money.Round(UnitCost * Quantity);
 
@@ -341,6 +352,8 @@ public sealed class GoodsReceiptDraft
                 NewSellPrice = l.NewSellPrice,
                 PackName = l.IsPack ? l.Unit : null,
                 UnitFactor = l.IsPack ? l.UnitFactor : 1,
+                LotNumber = l.LotNumber,
+                ExpiryDate = l.ExpiryDate,
             });
         }
 
@@ -675,6 +688,53 @@ public sealed class GoodsReceiptDraft
     }
 
     /// <summary>
+    /// Sets the line's số lô and hạn sử dụng (both optional, blank clears) with the rules of the domain: lot number at most
+    /// <see cref="StockLot.LotNumberLength"/> characters, no expiry date before <paramref name="today"/> (the store's date –
+    /// expired goods are not received). A rejected value changes nothing.
+    /// </summary>
+    public Result SetLot(int productId, string? lotNumber, DateOnly? expiryDate, DateOnly today)
+    {
+        if (Find(productId) is not { } line)
+        {
+            return Error.NotFound("Sản phẩm không có trong phiếu nhập.");
+        }
+
+        if (CheckLot(line.ProductName, lotNumber, expiryDate, today) is { } error)
+        {
+            return error;
+        }
+
+        var number = StockLot.NormalizeLotNumber(lotNumber);
+        if (number == line.LotNumber && expiryDate == line.ExpiryDate)
+        {
+            return Result.Success();
+        }
+
+        line.LotNumber = number;
+        line.ExpiryDate = expiryDate;
+        OnChanged();
+        return Result.Success();
+    }
+
+    /// <summary>Why <see cref="SetLot"/> would refuse these values; null when they are fine.</summary>
+    public static Error? CheckLot(string productName, string? lotNumber, DateOnly? expiryDate, DateOnly today)
+    {
+        try
+        {
+            StockLot.NormalizeLotNumber(lotNumber);
+            StockLot.ValidateExpiry(expiryDate);
+        }
+        catch (DomainException ex)
+        {
+            return Error.Validation(ex.Message);
+        }
+
+        return expiryDate < today
+            ? Error.Validation($"\"{productName}\" đã hết hạn sử dụng ({expiryDate:dd/MM/yyyy}) – không nhập hàng hết hạn.")
+            : null;
+    }
+
+    /// <summary>
     /// Receives the line in another unit (<paramref name="unit"/>: a pack name, or null / the base unit name).
     /// The quantity is kept – as Ctrl+U at the till, 2 lon becomes 2 thùng – and the price follows the pack so the
     /// cost per base unit stays the same (240.000 ₫ / thùng from 10.000 ₫ / lon); a line discount larger than the new
@@ -872,7 +932,7 @@ public sealed class GoodsReceiptDraft
 
         var lines = _lines
             .Select(l => new GoodsReceiptLineInput(
-                l.ProductId, l.Quantity, l.UnitCost, l.DiscountAmount, l.NewSellPrice, l.PackName, l.IsPack ? l.UnitFactor : null))
+                l.ProductId, l.Quantity, l.UnitCost, l.DiscountAmount, l.NewSellPrice, l.PackName, l.IsPack ? l.UnitFactor : null, l.LotNumber, l.ExpiryDate))
             .ToList();
         return new SaveGoodsReceiptRequest(Id, SupplierId!.Value, lines, DiscountAmount, PaidAmount, SupplierInvoiceNo, Note);
     }

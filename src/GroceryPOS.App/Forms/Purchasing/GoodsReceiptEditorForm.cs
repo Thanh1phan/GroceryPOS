@@ -1,5 +1,6 @@
 using GroceryPOS.Application.Inventory;
 using GroceryPOS.Application.Purchasing;
+using GroceryPOS.Domain.Inventory;
 using GroceryPOS.Presentation.Mvp;
 using GroceryPOS.Presentation.Purchasing;
 using GroceryPOS.UI.Controls.Buttons;
@@ -38,6 +39,8 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
     private readonly ModernCurrencyBox _cost;
     private readonly ModernCurrencyBox _lineDiscount;
     private readonly ModernCurrencyBox _newPrice;
+    private readonly ModernTextBox _lot;
+    private readonly ModernTextBox _expiry;
     private readonly Label _linePreview;
     private readonly ModernButton _applyLine;
     private readonly ModernButton _removeLine;
@@ -121,6 +124,7 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
         _grid.AddMoneyColumn(nameof(GoodsReceiptDraftLine.EffectiveUnitCost), "Giá thực", width: 100);
         _grid.AddMoneyColumn(nameof(GoodsReceiptDraftLine.NewAverageCost), "Giá vốn mới", width: 105);
         _grid.AddMoneyColumn(nameof(GoodsReceiptDraftLine.SellPriceAfter), "Giá bán", width: 100);
+        _grid.AddTextColumn(nameof(GoodsReceiptDraftLine.LotDisplay), "Lô / HSD", width: 140);
         _grid.AddNumberColumn(nameof(GoodsReceiptDraftLine.MarginPercent), "Lãi %", width: 65, decimals: 1);
         _grid.AddTextColumn(nameof(GoodsReceiptDraftLine.StatusName), "Lưu ý", width: 110);
         _grid.SelectionChanged += (_, _) => RenderSelected();
@@ -147,6 +151,18 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
             box.EnterPressed += (_, _) => _presenter.ApplyLine(backToScan: box == _newPrice || (box == _lineDiscount && !draft.CanChangePrices));
         }
 
+        _lot = new ModernTextBox { Dock = DockStyle.Fill, PlaceholderText = "Số lô", MaxLength = StockLot.LotNumberLength, Enabled = false, Margin = new Padding(0, 0, 6, 0) };
+        _expiry = new ModernTextBox { Dock = DockStyle.Fill, PlaceholderText = "dd/MM/yyyy", MaxLength = 10, Enabled = false, Margin = new Padding(0) };
+        _lot.EnterPressed += (_, _) => _expiry.Focus();
+        _expiry.EnterPressed += (_, _) => _presenter.ApplyLine(backToScan: true);
+        var lotRow = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 2 };
+        lotRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+        lotRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
+        lotRow.Controls.Add(new Label { Text = "Số lô", AutoSize = true, Padding = new Padding(0, 6, 0, 0) }, 0, 0);
+        lotRow.Controls.Add(new Label { Text = "Hạn sử dụng (Ctrl+H)", AutoSize = true, Padding = new Padding(0, 6, 0, 0) }, 1, 0);
+        lotRow.Controls.Add(_lot, 0, 1);
+        lotRow.Controls.Add(_expiry, 1, 1);
+
         _linePreview = new Label { Dock = DockStyle.Top, Height = 76, Padding = new Padding(0, 6, 0, 0) };
         _applyLine = new ModernButton { Text = "Ghi dòng (Enter)", Variant = ButtonVariant.Primary, IconGlyph = Glyphs.Accept, Width = 280, Height = 38, Margin = new Padding(0, 0, 0, 6), Enabled = false };
         _applyLine.Click += (_, _) => _presenter.ApplyLine(backToScan: true);
@@ -157,9 +173,10 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
         var lineButtons = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 140, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         lineButtons.Controls.AddRange([_applyLine, _changeUnit, _removeLine]);
 
-        var side = new Panel { Dock = DockStyle.Right, Width = 300, Padding = new Padding(16, 0, 0, 0) };
+        var side = new Panel { Dock = DockStyle.Right, Width = 300, Padding = new Padding(16, 0, 0, 0), AutoScroll = true };
         side.Controls.Add(lineButtons);
         side.Controls.Add(_linePreview);
+        side.Controls.Add(lotRow);
         side.Controls.Add(_newPrice);
         _newPriceCaption = Caption(presenter.NewPriceCaption);
         side.Controls.Add(_newPriceCaption);
@@ -311,6 +328,14 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
             case Keys.Control | Keys.U:
                 _presenter.ChangeUnit();
                 return true;
+            case Keys.Control | Keys.H:
+                if (SelectedLine is not null)
+                {
+                    _expiry.Focus();
+                    _expiry.SelectAll();
+                }
+
+                return true;
         }
 
         return base.ProcessCmdKey(ref msg, keyData);
@@ -337,7 +362,9 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
     {
         var line = SelectedLine;
         var enabled = line is not null;
-        _qty.Enabled = _cost.Enabled = _lineDiscount.Enabled = enabled;
+        _qty.Enabled = _cost.Enabled = _lineDiscount.Enabled = _lot.Enabled = _expiry.Enabled = enabled;
+        _lot.ClearValidation();
+        _expiry.ClearValidation();
         _newPrice.Enabled = enabled && _presenter.Draft.CanChangePrices;
         _applyLine.Enabled = _removeLine.Enabled = enabled;
         _changeUnit.Enabled = GoodsReceiptEditorPresenter.CanChangeUnit(line);
@@ -353,6 +380,7 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
         if (line is null)
         {
             _qty.Value = _cost.Value = _lineDiscount.Value = _newPrice.Value = null;
+            _lot.Text = _expiry.Text = string.Empty;
         }
         else
         {
@@ -361,6 +389,8 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
             _cost.Value = line.UnitCost;
             _lineDiscount.Value = line.DiscountAmount;
             _newPrice.Value = line.NewSellPrice;
+            _lot.Text = line.LotNumber ?? string.Empty;
+            _expiry.Text = ExpiryDateText.Format(line.ExpiryDate);
         }
 
         RenderPreview(line);
@@ -473,11 +503,21 @@ internal sealed class GoodsReceiptEditorForm : BaseForm, IGoodsReceiptEditorView
             box.ClearValidation();
         }
 
-        return new GoodsReceiptLineEdit(_qty.ValueOrZero, _cost.ValueOrZero, _lineDiscount.ValueOrZero, _newPrice.Value);
+        _lot.ClearValidation();
+        _expiry.ClearValidation();
+        return new GoodsReceiptLineEdit(_qty.ValueOrZero, _cost.ValueOrZero, _lineDiscount.ValueOrZero, _newPrice.Value, _lot.Text, _expiry.Text);
     }
 
     void IGoodsReceiptEditorView.ShowLineError(GoodsReceiptLineField field, string message)
     {
+        if (field is GoodsReceiptLineField.LotNumber or GoodsReceiptLineField.ExpiryDate)
+        {
+            var box = field == GoodsReceiptLineField.LotNumber ? _lot : _expiry;
+            box.SetError(message);
+            box.Focus();
+            return;
+        }
+
         ModernNumericBox target = field switch
         {
             GoodsReceiptLineField.Quantity => _qty,

@@ -7,6 +7,8 @@ namespace GroceryPOS.Application.Purchasing;
 /// <see cref="Unit"/>: null for the base unit, or a conversion unit such as "thùng". <see cref="UnitFactor"/> is how many
 /// base units the editor believed that unit holds – a save is refused when the product's pack was resized meanwhile.
 /// <see cref="NewSellPrice"/> optionally updates the base unit's shelf price when the receipt is completed (needs <c>prices.change</c>).
+/// <see cref="LotNumber"/> / <see cref="ExpiryDate"/> (số lô / hạn sử dụng) open a stock lot on completion; an expiry
+/// date before today is refused.
 /// </summary>
 public sealed record GoodsReceiptLineInput(
     int ProductId,
@@ -15,7 +17,9 @@ public sealed record GoodsReceiptLineInput(
     decimal DiscountAmount = 0,
     decimal? NewSellPrice = null,
     string? Unit = null,
-    int? UnitFactor = null);
+    int? UnitFactor = null,
+    string? LotNumber = null,
+    DateOnly? ExpiryDate = null);
 
 /// <summary>Creates (<see cref="Id"/> null) or replaces the content of a draft goods receipt.</summary>
 public sealed record SaveGoodsReceiptRequest(
@@ -40,7 +44,9 @@ public sealed record GoodsReceiptLineDto(
     decimal EffectiveUnitCost,
     decimal? NewSellPrice,
     int UnitFactor = 1,
-    string? BaseUnit = null)
+    string? BaseUnit = null,
+    string? LotNumber = null,
+    DateOnly? ExpiryDate = null)
 {
     /// <summary>True when the line was received in a conversion unit (thùng, lốc…).</summary>
     public bool IsPack => UnitFactor > 1;

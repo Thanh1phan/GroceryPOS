@@ -10,6 +10,8 @@ namespace GroceryPOS.Domain.Inventory;
 /// </summary>
 public sealed class StockMovement : Entity
 {
+    private readonly List<StockMovementLot> _lots = new();
+
     /// <summary>Quantities support weighed goods (kg) with up to 3 decimals.</summary>
     public const int QuantityDecimals = 3;
 
@@ -71,6 +73,11 @@ public sealed class StockMovement : Entity
     public string? Note { get; private set; }
 
     public bool IsInbound => Quantity > 0;
+
+    /// <summary>Lots this movement filled or drew from (see <see cref="StockLots"/>); empty for untracked stock.</summary>
+    public IReadOnlyList<StockMovementLot> Lots => _lots;
+
+    internal void AddLot(StockLot lot, decimal quantity) => _lots.Add(new StockMovementLot(lot, quantity));
 
     /// <summary>
     /// Changes the product's stock by <paramref name="quantity"/> and returns the ledger entry describing it.

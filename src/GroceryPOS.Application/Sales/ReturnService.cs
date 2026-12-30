@@ -3,6 +3,7 @@ using GroceryPOS.Application.Abstractions;
 using GroceryPOS.Application.Authentication;
 using GroceryPOS.Application.Common;
 using GroceryPOS.Application.Formatting;
+using GroceryPOS.Application.Inventory;
 using GroceryPOS.Domain.Auditing;
 using GroceryPOS.Domain.Common;
 using GroceryPOS.Domain.Identity;
@@ -32,6 +33,7 @@ public sealed class ReturnService : IReturnService
 {
     private readonly ISaleRepository _sales;
     private readonly ISaleReturnRepository _returns;
+    private readonly IStockLotRepository? _lots;
     private readonly IProductRepository _products;
     private readonly IStockMovementRepository _movements;
     private readonly ICustomerRepository _customers;
@@ -58,10 +60,12 @@ public sealed class ReturnService : IReturnService
         TimeProvider clock,
         SalesOptions? options = null,
         IShiftRepository? shifts = null,
-        ICustomerDebtTransactionRepository? debts = null)
+        ICustomerDebtTransactionRepository? debts = null,
+        IStockLotRepository? lots = null)
     {
         _sales = sales;
         _returns = returns;
+        _lots = lots;
         _debts = debts;
         _products = products;
         _movements = movements;
@@ -234,12 +238,20 @@ public sealed class ReturnService : IReturnService
             .GroupBy(l => l.ProductId)
             .ToDictionary(g => g.Key, g => (Quantity: g.Sum(l => l.BaseQuantity), UnitCost: g.First().BaseUnitCost));
         var products = (await _products.GetByIdsAsync(restock.Keys, cancellationToken)).ToDictionary(p => p.Id);
+        var lots = await LotBook.LoadAsync(_lots, restock.Keys, cancellationToken);
+        var returnable = restock.Count == 0
+            ? []
+            : await LotBook.ReturnableAsync(
+                _lots,
+                sale.Code,
+                (await _returns.ListBySaleAsync(sale.Id, cancellationToken)).Select(r => r.Code).ToList(),
+                cancellationToken);
         foreach (var (productId, (quantity, unitCost)) in restock)
         {
             // A product deleted since the sale simply gets no stock back.
             if (products.TryGetValue(productId, out var product))
             {
-                _movements.Add(StockMovement.Apply(
+                var movement = StockMovement.Apply(
                     product,
                     StockMovementType.CustomerReturn,
                     quantity,
@@ -248,7 +260,9 @@ public sealed class ReturnService : IReturnService
                     saleReturn.Code,
                     note: $"Trả từ hóa đơn {sale.Code}",
                     allowNegative: true,
-                    unitCost: unitCost));
+                    unitCost: unitCost);
+                lots.Restore(movement, returnable);
+                _movements.Add(movement);
             }
         }
 

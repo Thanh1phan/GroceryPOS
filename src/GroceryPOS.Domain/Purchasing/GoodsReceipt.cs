@@ -135,6 +135,13 @@ public sealed class GoodsReceipt : AuditableEntity
         Recalculate();
     }
 
+    /// <summary>Sets a line's lot number and expiry date (hạn sử dụng); null clears them.</summary>
+    public void SetLineLot(int productId, string? lotNumber, DateOnly? expiryDate)
+    {
+        EnsureDraft();
+        FindLine(productId).SetLot(lotNumber, expiryDate);
+    }
+
     public void RemoveLine(int productId)
     {
         EnsureDraft();
@@ -168,7 +175,9 @@ public sealed class GoodsReceipt : AuditableEntity
     /// the landed cost, an optional new shelf price is applied, and stock increases through the ledger.
     /// All rules are checked before any product is changed. <paramref name="products"/> must contain every line's product.
     /// </summary>
-    public IReadOnlyList<GoodsReceiptPosting> Complete(IReadOnlyDictionary<int, Product> products, DateTimeOffset completedAt, int userId)
+    /// <param name="today">The store's local date: a line whose expiry date is before it is refused (expired goods are not received).</param>
+    public IReadOnlyList<GoodsReceiptPosting> Complete(
+        IReadOnlyDictionary<int, Product> products, DateTimeOffset completedAt, int userId, DateOnly? today = null)
     {
         ArgumentNullException.ThrowIfNull(products);
         EnsureDraft();
@@ -185,6 +194,11 @@ public sealed class GoodsReceipt : AuditableEntity
         if (PaidAmount > Total)
         {
             throw new DomainException("receipt.paid", "Số tiền thanh toán vượt quá tổng tiền phiếu nhập.");
+        }
+
+        if (today is { } day && _lines.FirstOrDefault(l => l.ExpiryDate < day) is { } expired)
+        {
+            throw ExpiredLine(expired);
         }
 
         foreach (var line in _lines)
@@ -248,6 +262,18 @@ public sealed class GoodsReceipt : AuditableEntity
         CancelledById = userId;
         CancelReason = Guard.Optional(reason);
     }
+
+    /// <summary>Refuses a draft line already past its expiry date on <paramref name="today"/> (store's local date).</summary>
+    public void EnsureNotExpired(DateOnly today)
+    {
+        if (_lines.FirstOrDefault(l => l.ExpiryDate < today) is { } expired)
+        {
+            throw ExpiredLine(expired);
+        }
+    }
+
+    private static DomainException ExpiredLine(GoodsReceiptLine line) =>
+        new("receipt.expiry", $"\"{line.ProductName}\" đã hết hạn sử dụng ({line.ExpiryDate:dd/MM/yyyy}) – không nhập hàng hết hạn.");
 
     private static ProductUnit? ResolveUnit(Product product, string? unit)
     {

@@ -55,6 +55,9 @@ internal sealed class FakeInventoryService : IInventoryService
     public Task<Result<StockLedger>> GetLedgerAsync(int productId, DateTimeOffset? from = null, DateTimeOffset? to = null, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("The stock card form loads its own data.");
 
+    public Task<Result<ProductLots>> GetLotsAsync(int productId, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("No screen shows lots yet.");
+
     public async Task<Result<IReadOnlyList<StockItem>>> GetStockListAsync(CancellationToken cancellationToken = default)
     {
         Calls.Add("stock");

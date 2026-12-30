@@ -1,6 +1,7 @@
 using System.Text;
 using GroceryPOS.Application.Catalog;
 using GroceryPOS.Application.Formatting;
+using GroceryPOS.Application.Inventory;
 using GroceryPOS.Application.Purchasing;
 using GroceryPOS.Domain.Purchasing;
 using GroceryPOS.Presentation.Mvp;
@@ -20,7 +21,8 @@ public sealed record GoodsReceiptDetailRow(
     decimal EffectiveUnitCost,
     decimal? NewSellPrice,
     string Margin,
-    Tone MarginTone);
+    Tone MarginTone,
+    string Lot = "");
 
 /// <summary>
 /// What the Chi tiết phiếu nhập window shows for a <see cref="GoodsReceiptDto"/>: status and what it means for stock and
@@ -183,7 +185,13 @@ public sealed class GoodsReceiptDetailBoard
                 text.Append(" − CK ").Append(Vnd.Format(lineDiscount));
             }
 
-            text.Append(" = ").AppendLine(Vnd.Format(line.FinalAmount + line.AllocatedDiscount));
+            text.Append(" = ").Append(Vnd.Format(line.FinalAmount + line.AllocatedDiscount));
+            if (LotText(line) is { Length: > 0 } lot)
+            {
+                text.Append(" (").Append(lot).Append(')');
+            }
+
+            text.AppendLine();
         }
 
         text.Append("Tiền hàng ").Append(Vnd.Format(_receipt.Subtotal));
@@ -204,7 +212,14 @@ public sealed class GoodsReceiptDetailBoard
             : (string.Empty, Tone.Normal);
         return new GoodsReceiptDetailRow(
             line.ProductCode, line.ProductName, line.UnitDisplay, line.Quantity, line.UnitCost, line.DiscountAmount,
-            line.AllocatedDiscount, line.FinalAmount, line.EffectiveUnitCost, line.NewSellPrice, margin, tone);
+            line.AllocatedDiscount, line.FinalAmount, line.EffectiveUnitCost, line.NewSellPrice, margin, tone, LotText(line));
+    }
+
+    /// <summary>"A123 · HSD 15/01/2027" (số lô, hạn sử dụng); empty for a line without either.</summary>
+    public static string LotText(GoodsReceiptLineDto line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return string.Join(" · ", new[] { line.LotNumber, line.ExpiryDate is { } e ? $"HSD {ExpiryDateText.Format(e)}" : null }.Where(s => s is not null));
     }
 
     private static (string Text, Tone Tone) MarginOf(decimal cost, decimal sell)

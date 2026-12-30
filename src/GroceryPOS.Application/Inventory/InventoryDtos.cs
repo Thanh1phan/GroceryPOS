@@ -146,3 +146,33 @@ public sealed class StockPackList(IEnumerable<StockPack> packs) : IReadOnlyList<
 
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }
+
+/// <summary>One lot still in stock (lô hàng): what is left of it and how far it is from its expiry date.</summary>
+public sealed record StockLotDto(
+    int LotId,
+    string? LotNumber,
+    DateOnly? ExpiryDate,
+    DateTimeOffset ReceivedAt,
+    string? ReferenceCode,
+    decimal ReceivedQuantity,
+    decimal Quantity,
+    int? DaysToExpiry)
+{
+    public bool IsExpired => DaysToExpiry < 0;
+}
+
+/// <summary>
+/// A product's stock split by lot, FEFO order, plus the stock in no lot (<see cref="UntrackedQuantity"/>, received
+/// without a lot number / expiry date or before lots were recorded): Σ lots + untracked = stock (when stock ≥ 0).
+/// </summary>
+public sealed record ProductLots(
+    int ProductId,
+    string ProductCode,
+    string ProductName,
+    string Unit,
+    decimal StockQuantity,
+    decimal UntrackedQuantity,
+    IReadOnlyList<StockLotDto> Lots)
+{
+    public decimal LotQuantity => Lots.Sum(l => l.Quantity);
+}

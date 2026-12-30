@@ -222,6 +222,38 @@ public sealed class GoodsReceiptEditorPresenterTests
     }
 
     [Fact]
+    public void Lot_and_expiry_are_applied_with_the_line_and_a_bad_one_changes_nothing()
+    {
+        var (host, presenter, view) = Open();
+        using var _host = host;
+        presenter.Scan("BIA01");
+        Assert.Equal(new DateOnly(2026, 11, 20), presenter.Today);
+
+        // A date that is not a date: shown on the expiry box, quantity not applied either.
+        view.Typed = new GoodsReceiptLineEdit(5, 11_000, 0, null, "A1", "31/02/2027");
+        Assert.False(presenter.ApplyLine(backToScan: true));
+        Assert.Equal((GoodsReceiptLineField.ExpiryDate, ExpiryDateText.Hint), view.LineErrors[^1]);
+        Assert.Equal(1m, presenter.Draft.Find(1)!.Quantity);
+
+        // Expired goods are refused the same way; a too-long lot number lands on the lot box.
+        view.Typed = new GoodsReceiptLineEdit(5, 11_000, 0, null, "A1", "19/11/2026");
+        Assert.False(presenter.ApplyLine(backToScan: true));
+        Assert.Equal(GoodsReceiptLineField.ExpiryDate, view.LineErrors[^1].Field);
+        Assert.Contains("hết hạn", view.LineErrors[^1].Message, StringComparison.Ordinal);
+        view.Typed = new GoodsReceiptLineEdit(5, 11_000, 0, null, new string('X', 33), "12/2027");
+        Assert.False(presenter.ApplyLine(backToScan: true));
+        Assert.Equal(GoodsReceiptLineField.LotNumber, view.LineErrors[^1].Field);
+        Assert.Equal(1m, presenter.Draft.Find(1)!.Quantity);
+
+        // Month/year only means the end of that month.
+        view.Typed = new GoodsReceiptLineEdit(5, 11_000, 0, null, "a1", "12/2027");
+        Assert.True(presenter.ApplyLine(backToScan: true));
+        var line = presenter.Draft.Find(1)!;
+        Assert.Equal((5m, "A1", (DateOnly?)new DateOnly(2027, 12, 31)), (line.Quantity, line.LotNumber, line.ExpiryDate));
+        Assert.Equal("A1 · 31/12/2027", line.LotDisplay);
+    }
+
+    [Fact]
     public void Preview_and_cells_flag_below_cost_and_cost_jumps()
     {
         var (host, presenter, view) = Open();

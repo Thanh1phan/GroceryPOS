@@ -47,6 +47,7 @@ internal sealed class GoodsReceiptDetailForm : SlipDetailForm
         grid.AddMoneyColumn(nameof(GoodsReceiptDetailRow.EffectiveUnitCost), "Giá thực", width: 110);
         grid.AddMoneyColumn(nameof(GoodsReceiptDetailRow.NewSellPrice), "Giá bán mới", width: 110);
         grid.AddTextColumn(nameof(GoodsReceiptDetailRow.Margin), "Lãi gộp", width: 150, searchable: false);
+        grid.AddTextColumn(nameof(GoodsReceiptDetailRow.Lot), "Lô / HSD", width: 150);
         ColorColumn<GoodsReceiptDetailRow>(grid, nameof(GoodsReceiptDetailRow.Margin), r => r.MarginTone);
         grid.SetItems(board.Rows.ToList());
         return grid;

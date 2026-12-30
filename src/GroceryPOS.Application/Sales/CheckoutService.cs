@@ -3,6 +3,7 @@ using GroceryPOS.Application.Abstractions;
 using GroceryPOS.Application.Authentication;
 using GroceryPOS.Application.Common;
 using GroceryPOS.Application.Formatting;
+using GroceryPOS.Application.Inventory;
 using GroceryPOS.Domain.Auditing;
 using GroceryPOS.Domain.Catalog;
 using GroceryPOS.Domain.Common;
@@ -42,6 +43,7 @@ public sealed class CheckoutService : ICheckoutService
     private readonly IShiftRepository? _shifts;
     private readonly ICustomerDebtTransactionRepository? _debts;
     private readonly IPromotionRepository? _promotions;
+    private readonly IStockLotRepository? _lots;
 
     /// <param name="debts">Customer debt journal; needed to sell on account (bán ghi nợ) and to void such sales.</param>
     /// <param name="promotions">Promotions (khuyến mãi) applied at checkout; none when not given.</param>
@@ -61,9 +63,11 @@ public sealed class CheckoutService : ICheckoutService
         SalesOptions? options = null,
         IShiftRepository? shifts = null,
         ICustomerDebtTransactionRepository? debts = null,
-        IPromotionRepository? promotions = null)
+        IPromotionRepository? promotions = null,
+        IStockLotRepository? lots = null)
     {
         _sales = sales;
+        _lots = lots;
         _promotions = promotions;
         _debts = debts;
         _products = products;
@@ -167,11 +171,16 @@ public sealed class CheckoutService : ICheckoutService
             return SaleErrors.From(ex);
         }
 
+        var quantities = QuantitiesByProduct(sale);
+        var lots = await LotBook.LoadAsync(_lots, quantities.Keys, cancellationToken);
+
         // Everything below is guaranteed to succeed: apply side effects.
-        foreach (var (productId, quantity) in QuantitiesByProduct(sale))
+        foreach (var (productId, quantity) in quantities)
         {
-            _movements.Add(StockMovement.Apply(
-                products[productId], StockMovementType.Sale, -quantity, now, session.UserId, sale.Code, allowNegative: true));
+            var movement = StockMovement.Apply(
+                products[productId], StockMovementType.Sale, -quantity, now, session.UserId, sale.Code, allowNegative: true);
+            lots.Consume(movement);
+            _movements.Add(movement);
         }
 
         if (customer is not null)
@@ -246,13 +255,19 @@ public sealed class CheckoutService : ICheckoutService
 
         var quantities = QuantitiesByProduct(sale);
         var products = (await _products.GetByIdsAsync(quantities.Keys, cancellationToken)).ToDictionary(p => p.Id);
+        var lots = await LotBook.LoadAsync(_lots, quantities.Keys, cancellationToken);
+
+        // Everything the sale took from lots goes back to them (a voided sale has no returns).
+        var taken = await LotBook.ReturnableAsync(_lots, sale.Code, [], cancellationToken);
         foreach (var (productId, quantity) in quantities)
         {
             // A product deleted since the sale simply gets no stock back.
             if (products.TryGetValue(productId, out var product))
             {
-                _movements.Add(StockMovement.Apply(
-                    product, StockMovementType.SaleVoid, quantity, now, session.UserId, sale.Code, allowNegative: true));
+                var movement = StockMovement.Apply(
+                    product, StockMovementType.SaleVoid, quantity, now, session.UserId, sale.Code, allowNegative: true);
+                lots.Restore(movement, taken);
+                _movements.Add(movement);
             }
         }
 

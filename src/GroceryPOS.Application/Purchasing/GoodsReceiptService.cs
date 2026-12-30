@@ -3,6 +3,7 @@ using GroceryPOS.Application.Abstractions;
 using GroceryPOS.Application.Authentication;
 using GroceryPOS.Application.Common;
 using GroceryPOS.Application.Formatting;
+using GroceryPOS.Application.Inventory;
 using GroceryPOS.Application.Sales;
 using GroceryPOS.Domain.Auditing;
 using GroceryPOS.Domain.Catalog;
@@ -57,6 +58,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
     private readonly IAuditService _audit;
     private readonly TimeProvider _clock;
     private readonly SalesOptions _options;
+    private readonly IStockLotRepository? _lots;
 
     public GoodsReceiptService(
         IGoodsReceiptRepository receipts,
@@ -67,9 +69,11 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
         ICurrentUser currentUser,
         IAuditService audit,
         TimeProvider clock,
-        SalesOptions? options = null)
+        SalesOptions? options = null,
+        IStockLotRepository? lots = null)
     {
         _receipts = receipts;
+        _lots = lots;
         _suppliers = suppliers;
         _products = products;
         _movements = movements;
@@ -148,7 +152,11 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                 {
                     return PurchasingErrors.UnitChanged(added.ProductName, added.Unit, added.UnitFactor, products[line.ProductId].Unit);
                 }
+
+                receipt.SetLineLot(line.ProductId, line.LotNumber, line.ExpiryDate);
             }
+
+            receipt.EnsureNotExpired(StoreToday());
 
             receipt.SetDiscount(request.DiscountAmount);
             receipt.SetPaidAmount(request.PaidAmount);
@@ -218,15 +226,18 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
         try
         {
             // GoodsReceipt.Complete checks every rule before touching any product.
-            postings = receipt.Complete(products, _clock.GetUtcNow(), userId);
+            postings = receipt.Complete(products, _clock.GetUtcNow(), userId, StoreToday());
         }
         catch (DomainException ex)
         {
             return SaleErrors.From(ex);
         }
 
+        // Lines with a lot number or expiry date open a lot (hạn sử dụng tracking, FEFO on the way out).
+        var lots = await LotBook.LoadAsync(_lots, postings.Where(p => p.Line.HasLot).Select(p => p.Product.Id), cancellationToken);
         foreach (var posting in postings)
         {
+            lots.Receive(posting.Movement, posting.Line.LotNumber, posting.Line.ExpiryDate);
             _movements.Add(posting.Movement);
             if (posting.SellPriceChange is { HasChanged: true } change)
             {
@@ -421,6 +432,9 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
         return DailyCode.Next(prefix, last);
     }
 
+    /// <summary>The store's calendar day now (expiry dates are local dates).</summary>
+    private DateOnly StoreToday() => StoreCalendar.DateOf(_clock.GetUtcNow(), _options.StoreUtcOffset);
+
     private Error? Authorize()
     {
         if (_currentUser.Session is null)
@@ -464,6 +478,8 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                 l.EffectiveUnitCost,
                 l.NewSellPrice,
                 l.UnitFactor,
-                l.BaseUnit))
+                l.BaseUnit,
+                l.LotNumber,
+                l.ExpiryDate))
             .ToList());
 }

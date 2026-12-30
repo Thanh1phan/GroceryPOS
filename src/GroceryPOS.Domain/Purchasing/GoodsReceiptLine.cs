@@ -1,5 +1,6 @@
 using GroceryPOS.Domain.Catalog;
 using GroceryPOS.Domain.Common;
+using GroceryPOS.Domain.Inventory;
 using GroceryPOS.Domain.Sales;
 
 namespace GroceryPOS.Domain.Purchasing;
@@ -55,6 +56,15 @@ public sealed class GoodsReceiptLine : Entity
 
     /// <summary>Optional new shelf price of the base unit applied to the product when the receipt is completed.</summary>
     public decimal? NewSellPrice { get; private set; }
+
+    /// <summary>Supplier's lot number (số lô), upper-cased; null when not written.</summary>
+    public string? LotNumber { get; private set; }
+
+    /// <summary>Hạn sử dụng of the goods on this line; null when the product has none or it was not written.</summary>
+    public DateOnly? ExpiryDate { get; private set; }
+
+    /// <summary>The line opens a <see cref="StockLot"/> when completed.</summary>
+    public bool HasLot => LotNumber is not null || ExpiryDate is not null;
 
     /// <summary>Share of the receipt-level discount, allocated when the receipt changes.</summary>
     public decimal AllocatedDiscount { get; private set; }
@@ -117,6 +127,14 @@ public sealed class GoodsReceiptLine : Entity
         UnitCost = cost;
         DiscountAmount = discount;
         NewSellPrice = newSellPrice is { } p ? Money.Round(p) : null;
+    }
+
+    /// <summary>Sets the lot number and expiry date (both optional); the rules are <see cref="StockLot"/>'s.</summary>
+    internal void SetLot(string? lotNumber, DateOnly? expiryDate)
+    {
+        var number = StockLot.NormalizeLotNumber(lotNumber);
+        ExpiryDate = StockLot.ValidateExpiry(expiryDate);
+        LotNumber = number;
     }
 
     internal void SetAllocatedDiscount(decimal amount) => AllocatedDiscount = amount;

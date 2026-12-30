@@ -33,6 +33,37 @@ internal sealed class StockMovementRepository : EfRepository<StockMovement>, ISt
     }
 }
 
+internal sealed class StockLotRepository : EfRepository<StockLot>, IStockLotRepository
+{
+    public StockLotRepository(GroceryDbContext context) : base(context)
+    {
+    }
+
+    public async Task<IReadOnlyList<StockLot>> ListOpenByProductsAsync(IReadOnlyCollection<int> productIds, CancellationToken cancellationToken = default) =>
+        await Set.Where(l => productIds.Contains(l.ProductId) && l.Quantity > 0).OrderBy(l => l.Id).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<StockLot>> ListByReferenceAsync(string referenceCode, CancellationToken cancellationToken = default) =>
+        await Set.Where(l => l.ReferenceCode == referenceCode).OrderBy(l => l.Id).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<LotAllocation>> ListAllocationsAsync(
+        IReadOnlyCollection<string> referenceCodes, StockMovementType type, CancellationToken cancellationToken = default)
+    {
+        var rows = await Context.StockMovements
+            .Where(m => m.Type == type && m.ReferenceCode != null && referenceCodes.Contains(m.ReferenceCode))
+            .SelectMany(m => m.Lots)
+            .Select(a => new { a.StockLotId, a.Quantity })
+            .ToListAsync(cancellationToken);
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = rows.Select(r => r.StockLotId).Distinct().ToList();
+        var lots = await Set.Where(l => ids.Contains(l.Id)).ToDictionaryAsync(l => l.Id, cancellationToken);
+        return rows.Select(r => new LotAllocation(lots[r.StockLotId], r.Quantity)).ToList();
+    }
+}
+
 internal sealed class GoodsReceiptRepository : EfRepository<GoodsReceipt>, IGoodsReceiptRepository
 {
     public GoodsReceiptRepository(GroceryDbContext context) : base(context)
