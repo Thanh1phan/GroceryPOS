@@ -46,6 +46,7 @@ public sealed class ReportService : IReportService
     private readonly ICurrentUser _currentUser;
     private readonly TimeProvider _clock;
     private readonly SalesOptions _options;
+    private readonly IStockLotRepository? _lots;
 
     public ReportService(
         ISaleRepository sales,
@@ -54,8 +55,10 @@ public sealed class ReportService : IReportService
         ICategoryRepository categories,
         ICurrentUser currentUser,
         TimeProvider clock,
-        SalesOptions? options = null)
+        SalesOptions? options = null,
+        IStockLotRepository? lots = null)
     {
+        _lots = lots;
         _sales = sales;
         _returns = returns;
         _products = products;
@@ -234,7 +237,33 @@ public sealed class ReportService : IReportService
             topProducts,
             lowStock.Count(p => p.StockQuantity <= 0),
             lowStock.Count(p => p.StockQuantity > 0),
-            lowStockItems);
+            lowStockItems,
+            await ExpiryAlertAsync(today, cancellationToken));
+    }
+
+    /// <summary>Counts for the "Hạn sử dụng" card (same window as Tồn kho → Sắp hết hạn).</summary>
+    private async Task<ExpiryAlert> ExpiryAlertAsync(DateOnly today, CancellationToken cancellationToken)
+    {
+        var days = Math.Max(1, _options.ExpiryWarningDays);
+        if (_lots is null)
+        {
+            return ExpiryAlert.None(days);
+        }
+
+        var lots = (await _lots.ListExpiringAsync(today.AddDays(days - 1), cancellationToken))
+            .Where(l => l.ExpiryDate is not null && l.Quantity > 0)
+            .ToList();
+        var expired = lots.Where(l => l.ExpiryDate < today).ToList();
+        var expiring = lots.Where(l => l.ExpiryDate >= today).ToList();
+        return new ExpiryAlert(
+            days,
+            expired.Count,
+            expired.Sum(LotValue),
+            expiring.Count,
+            expiring.Sum(LotValue),
+            expiring.Count == 0 ? null : expiring.Min(l => l.ExpiryDate));
+
+        static decimal LotValue(Domain.Inventory.StockLot lot) => Money.Round(lot.Quantity * (lot.Product?.CostPrice ?? 0));
     }
 
     private static StringComparer NameComparer { get; } = StringComparer.Create(Vnd.Culture, ignoreCase: true);

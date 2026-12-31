@@ -30,6 +30,7 @@ public class StoreSettingsCodecTests
         AllowNegativeStock = false,
         RequireOpenShift = false,
         ShiftVarianceNoteThreshold = 10_000,
+        ExpiryWarningDays = 14,
     };
 
     [Fact]
@@ -41,6 +42,36 @@ public class StoreSettingsCodecTests
         Assert.Equal("20000", values[StoreSettingsCodec.Keys.VndPerPoint]);
         Assert.Equal("false", values[StoreSettingsCodec.Keys.RequireOpenShift]);
         Assert.Equal(Custom, StoreSettingsCodec.Read(values, new StoreSettings()));
+    }
+
+    [Theory]
+    [InlineData("14", 14, false)]
+    [InlineData("1", 1, false)]
+    [InlineData("365", 365, false)]
+    [InlineData("0", 30, true)]
+    [InlineData("366", 30, true)]
+    [InlineData("7.5", 30, true)]
+    [InlineData("-3", 30, true)]
+    public void Expiry_warning_days_are_whole_days_from_1_to_365(string stored, int expected, bool rejected)
+    {
+        var problems = new List<string>();
+        var settings = StoreSettingsCodec.Read(
+            new Dictionary<string, string> { [StoreSettingsCodec.Keys.ExpiryWarningDays] = stored }, new StoreSettings(), problems);
+
+        Assert.Equal(expected, settings.ExpiryWarningDays);
+        Assert.Equal(rejected, problems.Contains(StoreSettingsCodec.Keys.ExpiryWarningDays));
+    }
+
+    [Fact]
+    public void Expiry_warning_days_default_to_30_reach_the_sales_options_and_show_in_the_diff()
+    {
+        Assert.Equal(30, new StoreSettings().ExpiryWarningDays);
+        Assert.Equal(30, SalesOptions.Default.ExpiryWarningDays);
+        Assert.Equal(14, Custom.ApplyTo(SalesOptions.Default).ExpiryWarningDays);
+        Assert.Equal(14, StoreSettings.From(StoreProfile.Default, SalesOptions.Default with { ExpiryWarningDays = 14 }).ExpiryWarningDays);
+
+        var change = Assert.Single(StoreSettingsCodec.Diff(new StoreSettings(), new StoreSettings { ExpiryWarningDays = 7 }));
+        Assert.Equal("Bán hàng – Cảnh báo sắp hết hạn trước: 30 ngày → 7 ngày", $"{change.Section} – {change}");
     }
 
     [Fact]
@@ -213,10 +244,13 @@ public class StoreSettingsValidatorTests
     [Fact]
     public void Sales_rules_have_ranges()
     {
-        var errors = Errors(new StoreSettings { ReturnWindowDays = 91, ShiftVarianceNoteThreshold = -1 });
+        var errors = Errors(new StoreSettings { ReturnWindowDays = 91, ShiftVarianceNoteThreshold = -1, ExpiryWarningDays = 0 });
 
         Assert.Contains(nameof(StoreSettings.ReturnWindowDays), errors.Keys);
         Assert.Contains(nameof(StoreSettings.ShiftVarianceNoteThreshold), errors.Keys);
+        Assert.Equal("Cảnh báo sắp hết hạn từ 1 đến 365 ngày.", errors[nameof(StoreSettings.ExpiryWarningDays)][0]);
+        Assert.Contains(nameof(StoreSettings.ExpiryWarningDays), Errors(new StoreSettings { ExpiryWarningDays = 366 }).Keys);
+        Assert.DoesNotContain(nameof(StoreSettings.ExpiryWarningDays), Errors(new StoreSettings { ExpiryWarningDays = 365 }).Keys);
     }
 }
 

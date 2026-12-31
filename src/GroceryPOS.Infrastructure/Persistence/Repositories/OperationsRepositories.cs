@@ -42,6 +42,14 @@ internal sealed class StockLotRepository : EfRepository<StockLot>, IStockLotRepo
     public async Task<IReadOnlyList<StockLot>> ListOpenByProductsAsync(IReadOnlyCollection<int> productIds, CancellationToken cancellationToken = default) =>
         await Set.Where(l => productIds.Contains(l.ProductId) && l.Quantity > 0).OrderBy(l => l.Id).ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<StockLot>> ListExpiringAsync(DateOnly until, CancellationToken cancellationToken = default) =>
+        await Set.AsNoTracking()
+            .Include(l => l.Product)
+            .Where(l => l.Quantity > 0 && l.ExpiryDate != null && l.ExpiryDate <= until)
+            .OrderBy(l => l.ExpiryDate)
+            .ThenBy(l => l.Id)
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<StockLot>> ListByReferenceAsync(string referenceCode, CancellationToken cancellationToken = default) =>
         await Set.Where(l => l.ReferenceCode == referenceCode).OrderBy(l => l.Id).ToListAsync(cancellationToken);
 

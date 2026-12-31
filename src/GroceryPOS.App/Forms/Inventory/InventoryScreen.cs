@@ -1,3 +1,4 @@
+using GroceryPOS.App.Forms.Pos;
 using GroceryPOS.App.Forms.Shared;
 using GroceryPOS.Application.Inventory;
 using GroceryPOS.Presentation.Inventory;
@@ -15,8 +16,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace GroceryPOS.App.Forms.Inventory;
 
 /// <summary>
-/// Tồn kho: KPI cards (stock value at cost, products, low/out of stock), a "Tồn kho" tab with every product and a
-/// "Sắp hết hàng" tab with the low-stock alerts; from either tab: Điều chỉnh (F6), Thẻ kho (F7), Kiểm kê (F8).
+/// Tồn kho: KPI cards (stock value at cost, products, low/out of stock), a "Tồn kho" tab with every product, a
+/// "Sắp hết hàng" tab with the low-stock alerts and a "Sắp hết hạn" tab with the lots expired or expiring soon
+/// (Hủy lô hết hạn, Hủy tất cả lô hết hạn); from any tab: Điều chỉnh (F6), Thẻ kho (F7), Kiểm kê (F8).
 /// Passive MVP view – the logic lives in <see cref="InventoryPresenter"/>.
 /// </summary>
 internal sealed class InventoryScreen : BaseUserControl, IInventoryView
@@ -30,13 +32,20 @@ internal sealed class InventoryScreen : BaseUserControl, IInventoryView
     private readonly StatCard _out;
     private readonly ModernTabControl _tabs;
     private readonly ModernTabPage _lowPage;
+    private readonly ModernTabPage _expiryPage;
     private readonly ModernDataGrid _stockGrid;
     private readonly ModernDataGrid _lowGrid;
+    private readonly ModernDataGrid _expiryGrid;
+    private readonly ToneLabel _expirySummary;
+    private readonly ModernButton _writeOff;
+    private readonly ModernButton _writeOffAll;
     private readonly CheckBox _showInactive;
     private readonly ModernButton _adjust;
     private readonly ModernButton _card;
 
-    public InventoryScreen(IServiceProvider services)
+    /// <param name="services">Application services.</param>
+    /// <param name="openExpiring">Start on the "Sắp hết hạn" tab (the dashboard's Hạn sử dụng card).</param>
+    public InventoryScreen(IServiceProvider services, bool openExpiring = false)
     {
         _services = services;
         _presenter = services.GetRequiredService<InventoryPresenter>();
@@ -100,9 +109,46 @@ internal sealed class InventoryScreen : BaseUserControl, IInventoryView
         _lowPage = new ModernTabPage("Sắp hết hàng") { IconGlyph = Glyphs.Warning, BadgeKind = BadgeKind.Warning, Padding = new Padding(0, 8, 0, 0) };
         _lowPage.Controls.Add(_lowGrid);
 
+        // ---- Expiry tab -----------------------------------------------------------------------------
+        _expiryGrid = new ModernDataGrid { Dock = DockStyle.Fill, EmptyText = "Không có lô hàng nào sắp hết hạn. 👍", PageSize = 100, SearchPlaceholder = "Tìm theo mã, tên, số lô…" };
+        _expiryGrid.AddTextColumn(nameof(ExpiringLotItem.ProductCode), "Mã SP", width: 100);
+        _expiryGrid.AddTextColumn(nameof(ExpiringLotItem.ProductName), "Tên sản phẩm");
+        _expiryGrid.AddTextColumn(nameof(ExpiringLotItem.LotNumber), "Số lô", width: 110);
+        _expiryGrid.AddDateColumn(nameof(ExpiringLotItem.ExpiryDateTime), "Hạn sử dụng", width: 120);
+        _expiryGrid.AddTextColumn(nameof(ExpiringLotItem.DaysText), "Còn hạn", width: 130);
+        _expiryGrid.AddNumberColumn(nameof(ExpiringLotItem.Quantity), "Tồn lô", width: 90, decimals: 3);
+        _expiryGrid.AddTextColumn(nameof(ExpiringLotItem.Unit), "ĐVT", width: 70);
+        _expiryGrid.AddMoneyColumn(nameof(ExpiringLotItem.CostValue), "Giá trị (giá vốn)", width: 140);
+        _expiryGrid.AddTextColumn(nameof(ExpiringLotItem.ReferenceCode), "Phiếu nhập", width: 130);
+        _expiryGrid.AddTextColumn(nameof(ExpiringLotItem.StatusName), "Trạng thái", width: 130);
+        _expiryGrid.RowActivated += (_, e) => _presenter.ShowCard(((ExpiringLotItem)e.Item).ProductId);
+        _expiryGrid.SelectionChanged += (_, _) => UpdateButtons();
+        _expiryGrid.InnerGrid.CellFormatting += (_, e) => ToneExpiryCell(e);
+
+        _writeOff = Action("Hủy lô hết hạn", Glyphs.Delete, ButtonVariant.Danger, () => _presenter.WriteOffAsync(_expiryGrid.GetSelected<ExpiringLotItem>()?.LotId));
+        _writeOff.Visible = _canAdjust;
+        _writeOff.Margin = new Padding(8, 4, 0, 0);
+        _writeOffAll = Action("Hủy tất cả lô hết hạn", Glyphs.Delete, ButtonVariant.Secondary, _presenter.WriteOffAllExpiredAsync);
+        _writeOffAll.Visible = _canAdjust;
+        _writeOffAll.Size = new Size(200, 40);
+        _writeOffAll.Margin = new Padding(8, 4, 0, 0);
+        _expiryGrid.ToolbarItems.Controls.Add(_writeOff);
+        _expiryGrid.ToolbarItems.Controls.Add(_writeOffAll);
+
+        _expirySummary = new ToneLabel { Dock = DockStyle.Top, Height = 28, Tone = LabelTone.Muted, AutoEllipsis = true, Text = "Đang tải…" };
+        _expiryPage = new ModernTabPage("Sắp hết hạn") { IconGlyph = Glyphs.History, BadgeKind = BadgeKind.Danger, Padding = new Padding(0, 8, 0, 0) };
+        _expiryPage.Controls.Add(_expiryGrid);
+        _expiryPage.Controls.Add(_expirySummary);
+
         _tabs = new ModernTabControl { Dock = DockStyle.Fill };
         _tabs.TabPages.Add(stockPage);
         _tabs.TabPages.Add(_lowPage);
+        _tabs.TabPages.Add(_expiryPage);
+        if (openExpiring)
+        {
+            _tabs.SelectedIndex = 2;
+        }
+
         _tabs.SelectedIndexChanged += (_, _) => UpdateButtons();
 
         var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 8, 24, 24) };
@@ -172,15 +218,33 @@ internal sealed class InventoryScreen : BaseUserControl, IInventoryView
         };
     }
 
-    private int? SelectedProductId => _tabs.SelectedIndex == 0
-        ? _stockGrid.GetSelected<StockItem>()?.ProductId
-        : _lowGrid.GetSelected<LowStockRow>()?.ProductId;
+    private int? SelectedProductId => _tabs.SelectedIndex switch
+    {
+        0 => _stockGrid.GetSelected<StockItem>()?.ProductId,
+        1 => _lowGrid.GetSelected<LowStockRow>()?.ProductId,
+        _ => _expiryGrid.GetSelected<ExpiringLotItem>()?.ProductId,
+    };
 
     private void UpdateButtons()
     {
         var selected = SelectedProductId;
         _adjust.Enabled = _presenter.CanAdjustSelection(selected);
         _card.Enabled = InventoryPresenter.CanShowCard(selected);
+        _writeOff.Enabled = _presenter.CanWriteOff(_expiryGrid.GetSelected<ExpiringLotItem>());
+        _writeOffAll.Enabled = _presenter.CanWriteOffAllExpired;
+    }
+
+    private void ToneExpiryCell(DataGridViewCellFormattingEventArgs e)
+    {
+        if (e.RowIndex < 0
+            || _expiryGrid.Columns[e.ColumnIndex].DataPropertyName is not (nameof(ExpiringLotItem.StatusName) or nameof(ExpiringLotItem.DaysText))
+            || _expiryGrid.InnerGrid.Rows[e.RowIndex].Tag is not ExpiringLotItem lot)
+        {
+            return;
+        }
+
+        var palette = ThemeManager.Current.Colors;
+        e.CellStyle!.ForeColor = InventoryPresenter.ExpiryTone(lot.StatusName) == Tone.Danger ? palette.Danger : palette.Warning;
     }
 
     void IInventoryView.ShowStock(IReadOnlyList<StockItem> items)
@@ -206,6 +270,22 @@ internal sealed class InventoryScreen : BaseUserControl, IInventoryView
         _low.Note = summary.LowStockNote;
         _out.Value = summary.OutOfStockText;
         _out.Note = summary.OutOfStockNote;
+    }
+
+    void IInventoryView.ShowExpiring(IReadOnlyList<ExpiringLotItem> lots, string summary, Tone summaryTone)
+    {
+        _expiryGrid.SetItems(lots);
+        _expiryPage.BadgeCount = lots.Count;
+        _expiryPage.BadgeKind = lots.Any(l => l.IsExpired) ? BadgeKind.Danger : BadgeKind.Warning;
+        _expirySummary.Text = summary;
+        _expirySummary.Tone = summaryTone.ToLabelTone();
+        UpdateButtons();
+    }
+
+    LotWriteOffResult? IInventoryView.OpenLotWriteOff(ExpiringLotItem lot)
+    {
+        using var dialog = new LotWriteOffDialog(_services.GetRequiredService<LotWriteOffPresenter>().For(lot));
+        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.WrittenOff : null;
     }
 
     StockAdjustmentResult? IInventoryView.OpenAdjustment(StockItem product)

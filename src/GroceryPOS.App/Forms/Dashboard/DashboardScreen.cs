@@ -31,6 +31,7 @@ internal sealed class DashboardScreen : BaseUserControl, IDashboardView
     private readonly StatCard _invoices;
     private readonly StatCard _profit;
     private readonly StatCard _shift;
+    private readonly StatCard _expiry;
     private readonly ModernCard _weekCard;
     private readonly ModernCard _hourCard;
     private readonly ModernCard _topCard;
@@ -64,8 +65,12 @@ internal sealed class DashboardScreen : BaseUserControl, IDashboardView
         _invoices = Stat(DashboardBoard.InvoicesCaption, Glyphs.Document, BadgeKind.Primary);
         _profit = Stat(DashboardBoard.ProfitCaption, Glyphs.Chart, BadgeKind.Info);
         _shift = Stat(DashboardShiftCard.Caption, Glyphs.Calculator, BadgeKind.Warning);
+        _expiry = Stat(DashboardBoard.ExpiryCaption, Glyphs.History, BadgeKind.Warning);
+        _expiry.Visible = false;
+        _expiry.Cursor = Cursors.Hand;
+        ClickThrough(_expiry, () => _presenter.Open(DashboardShortcut.ExpiringLots));
         var stats = new StatCardRow { Padding = new Padding(24, 4, 24, 12) };
-        stats.AddCards(_revenue, _invoices, _profit, _shift);
+        stats.AddCards(_revenue, _invoices, _profit, _shift, _expiry);
 
         // ---- Charts ---------------------------------------------------------------------------------
         _weekChart = new BarChart { Dock = DockStyle.Fill, ShowValues = true, EmptyText = "Chưa có doanh thu trong 7 ngày qua", TooltipFormatter = Vnd.Format };
@@ -187,6 +192,12 @@ internal sealed class DashboardScreen : BaseUserControl, IDashboardView
         _topCard.Subtitle = board.TopSubtitle;
         _lowGrid.SetItems(board.LowStock);
         _lowCard.Subtitle = board.LowSubtitle;
+
+        _expiry.Visible = board.Expiry is not null;
+        if (board.Expiry is { } expiry)
+        {
+            Apply(_expiry, expiry);
+        }
     }
 
     void IDashboardView.ShowShiftCard(DashboardCard card) => Apply(_shift, card);
@@ -195,6 +206,7 @@ internal sealed class DashboardScreen : BaseUserControl, IDashboardView
     {
         DashboardShortcut.Pos => "pos",
         DashboardShortcut.Purchases => "purchases",
+        DashboardShortcut.ExpiringLots => "inventory#expiry",
         _ => "inventory",
     });
 
@@ -254,6 +266,17 @@ internal sealed class DashboardScreen : BaseUserControl, IDashboardView
         Size = new Size(260, 128),
         Margin = new Padding(0, 0, 16, 0),
     };
+
+    /// <summary>Runs <paramref name="onClick"/> when the card or any of its parts is clicked.</summary>
+    private static void ClickThrough(Control control, Action onClick)
+    {
+        control.Click += (_, _) => onClick();
+        control.ControlAdded += (_, e) => ClickThrough(e.Control!, onClick);
+        foreach (Control child in control.Controls)
+        {
+            ClickThrough(child, onClick);
+        }
+    }
 
     private static ModernCard Card(string title, string glyph, Control content)
     {

@@ -55,7 +55,7 @@ public sealed class SettingsPresenter : Presenter<ISettingsView>
         nameof(StoreSettings.ReceiptFooter), nameof(StoreSettings.ReceiptPaperWidthMm),
         nameof(StoreSettings.BankBin), nameof(StoreSettings.BankAccountNumber), nameof(StoreSettings.BankAccountName),
         nameof(StoreSettings.VndPerPoint), nameof(StoreSettings.PointValueVnd),
-        nameof(StoreSettings.ReturnWindowDays), nameof(StoreSettings.ShiftVarianceNoteThreshold),
+        nameof(StoreSettings.ReturnWindowDays), nameof(StoreSettings.ShiftVarianceNoteThreshold), nameof(StoreSettings.ExpiryWarningDays),
     ];
 
     private readonly TimeProvider _clock;

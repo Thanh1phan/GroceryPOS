@@ -164,7 +164,17 @@ public sealed record DashboardDto(
     IReadOnlyList<DashboardTopProductDto> TopProductsToday,
     int OutOfStockCount,
     int LowStockCount,
-    IReadOnlyList<LowStockAlert> LowStockItems);
+    IReadOnlyList<LowStockAlert> LowStockItems,
+    ExpiryAlert? Expiry = null);
+
+/// <summary>
+/// The "Hạn sử dụng" card: open lots past their date and lots expiring within <see cref="WarningDays"/> days
+/// (today included), with their value at cost.
+/// </summary>
+public sealed record ExpiryAlert(int WarningDays, int ExpiredLots, decimal ExpiredValue, int ExpiringLots, decimal ExpiringValue, DateOnly? NextExpiry)
+{
+    public static ExpiryAlert None(int warningDays) => new(warningDays, 0, 0, 0, 0, null);
+}
 
 internal static class ReportMath
 {

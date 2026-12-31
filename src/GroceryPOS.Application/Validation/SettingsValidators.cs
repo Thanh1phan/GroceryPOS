@@ -11,6 +11,7 @@ public sealed class StoreSettingsValidator : AbstractValidator<StoreSettings>
     public const decimal MaxVndPerPoint = 10_000_000m;
     public const int MaxReturnWindowDays = 90;
     public const decimal MaxVarianceThreshold = 1_000_000m;
+    public const int MaxExpiryWarningDays = 365;
 
     public StoreSettingsValidator()
     {
@@ -48,6 +49,8 @@ public sealed class StoreSettingsValidator : AbstractValidator<StoreSettings>
             .WithMessage($"Hạn đổi trả từ 0 đến {MaxReturnWindowDays} ngày.");
         RuleFor(s => s.ShiftVarianceNoteThreshold).Money("Mức lệch két")
             .LessThanOrEqualTo(MaxVarianceThreshold).WithMessage("Mức lệch két cần ghi chú tối đa 1.000.000 ₫.");
+        RuleFor(s => s.ExpiryWarningDays).InclusiveBetween(1, MaxExpiryWarningDays)
+            .WithMessage($"Cảnh báo sắp hết hạn từ 1 đến {MaxExpiryWarningDays} ngày.");
     }
 
     private static bool HasBankDetails(StoreSettings s) =>

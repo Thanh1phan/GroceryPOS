@@ -49,6 +49,7 @@ public static class DependencyInjection
         services.AddTransient<RoleEditPresenter>();
         services.AddTransient<InventoryPresenter>();
         services.AddTransient<StockAdjustmentPresenter>();
+        services.AddTransient<LotWriteOffPresenter>();
         services.AddTransient<StockCountPresenter>();
         services.AddTransient<PurchasePresenter>();
         services.AddTransient<SupplierDebtPresenter>();

@@ -23,6 +23,12 @@ public interface IStockLotRepository : IRepository<StockLot>
     /// <summary>Lots of these products that still hold stock (tracked, so the caller can change them).</summary>
     Task<IReadOnlyList<StockLot>> ListOpenByProductsAsync(IReadOnlyCollection<int> productIds, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Lots still holding stock whose expiry date is on or before <paramref name="until"/> (expired ones included),
+    /// with their product loaded – the "sắp hết hạn" list. Not tracked.
+    /// </summary>
+    Task<IReadOnlyList<StockLot>> ListExpiringAsync(DateOnly until, CancellationToken cancellationToken = default);
+
     /// <summary>Lots opened by one document (a goods receipt code), open or not.</summary>
     Task<IReadOnlyList<StockLot>> ListByReferenceAsync(string referenceCode, CancellationToken cancellationToken = default);
 

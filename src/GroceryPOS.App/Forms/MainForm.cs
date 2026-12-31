@@ -209,7 +209,7 @@ public sealed class MainForm : Form
             "categories" => new CategoryListScreen(_services),
             "products" => new ProductListScreen(_services),
             "promotions" => new PromotionListScreen(_services),
-            "inventory" => new InventoryScreen(_services),
+            "inventory" => new InventoryScreen(_services, openExpiring: _openExpiring),
             "purchases" => new PurchaseScreen(_services),
             "customers" => new CustomerListScreen(_services),
             "customer-debt" => new CustomerDebtScreen(_services),
@@ -229,8 +229,24 @@ public sealed class MainForm : Form
         ThemeManager.Apply(screen);
     }
 
-    /// <summary>Opens a screen from a shortcut (dashboard quick actions), keeping the sidebar selection in sync.</summary>
-    private void Navigate(string key) => _sidebar.SelectItem(key); // raises ItemSelected → ShowScreen
+    /// <summary>Set by the "inventory#expiry" shortcut: the next Tồn kho screen opens on its "Sắp hết hạn" tab.</summary>
+    private bool _openExpiring;
+
+    /// <summary>
+    /// Opens a screen from a shortcut (dashboard quick actions), keeping the sidebar selection in sync.
+    /// "inventory#expiry" opens Tồn kho on its "Sắp hết hạn" tab.
+    /// </summary>
+    private void Navigate(string key)
+    {
+        if (key == "inventory#expiry")
+        {
+            _openExpiring = true;
+            key = "inventory";
+        }
+
+        _sidebar.SelectItem(key); // raises ItemSelected → ShowScreen
+        _openExpiring = false;
+    }
 
     private static Control BuildPlaceholder(string title) => new Label
     {

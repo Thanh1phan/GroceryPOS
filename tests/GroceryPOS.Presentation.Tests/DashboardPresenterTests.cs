@@ -95,7 +95,7 @@ public sealed class DashboardPresenterTests
         using var _h = host;
 
         var (shortcuts, shiftCard) = Assert.Single(view.Layouts);
-        Assert.Equal(new[] { DashboardShortcut.Pos, DashboardShortcut.Inventory }, shortcuts.OrderBy(s => s));
+        Assert.Equal(new[] { DashboardShortcut.Pos, DashboardShortcut.Inventory, DashboardShortcut.ExpiringLots }, shortcuts.OrderBy(s => s));
         Assert.True(shiftCard);
         Assert.Equal(DashboardHeader.Loading, view.Header);
         Assert.Equal(DashboardShiftCard.Loading, view.ShiftCard);
@@ -385,5 +385,23 @@ public sealed class DashboardPresenterTests
         Assert.Equal("Tồn kho ổn định", board.LowSubtitle);
         Assert.Equal("Chưa có hóa đơn hôm nay", board.Hours.Subtitle);
         Assert.Equal(14, board.Hours.HighlightIndex);
+    }
+
+    [Fact]
+    public async Task Expiry_card_shows_when_the_figures_carry_lot_data_and_opens_the_expiring_tab()
+    {
+        var (host, presenter, view) = Create();
+        using var _h = host;
+
+        await presenter.LoadAsync();
+        Assert.Null(view.Boards[^1].Expiry);
+
+        host.Reports.Dashboard = Data() with { Expiry = new ExpiryAlert(30, 1, 70_000, 0, 0, null) };
+        await presenter.LoadAsync();
+        Assert.Equal("1 lô đã hết hạn", view.Boards[^1].Expiry!.Value);
+
+        Assert.True(presenter.Open(DashboardShortcut.ExpiringLots));
+        Assert.Equal(new[] { DashboardShortcut.ExpiringLots }, view.Navigations);
+        Assert.Equal(Permissions.InventoryView, DashboardPresenter.PermissionFor(DashboardShortcut.ExpiringLots));
     }
 }

@@ -35,6 +35,7 @@ public static class StoreSettingsCodec
         public const string AllowNegativeStock = "sales.allow_negative_stock";
         public const string RequireOpenShift = "sales.require_open_shift";
         public const string ShiftVarianceThreshold = "shift.variance_note_threshold";
+        public const string ExpiryWarningDays = "inventory.expiry_warning_days";
     }
 
     private sealed record Field(
@@ -77,6 +78,8 @@ public static class StoreSettingsCodec
             (s, v) => s with { RequireOpenShift = v }),
         Number(Keys.ShiftVarianceThreshold, SalesSection, "Lệch két cần ghi chú từ", s => s.ShiftVarianceNoteThreshold,
             (s, v) => v >= 0 ? s with { ShiftVarianceNoteThreshold = v } : null, Vnd.Format),
+        Number(Keys.ExpiryWarningDays, SalesSection, "Cảnh báo sắp hết hạn trước", s => s.ExpiryWarningDays,
+            (s, v) => v >= 1 && v <= 365 && v == decimal.Truncate(v) ? s with { ExpiryWarningDays = (int)v } : null, v => $"{v:0} ngày"),
     ];
 
     /// <summary>Every stored key, in screen order.</summary>

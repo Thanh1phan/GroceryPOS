@@ -43,6 +43,35 @@ public sealed class StockAdjustmentPresenter : Presenter<IStockAdjustmentView>
 
     public StockItem Product => Draft.Product;
 
+    /// <summary>The product's stock by lot (for the FEFO hint); null until <see cref="LoadLotsAsync"/> succeeded.</summary>
+    public ProductLots? Lots { get; private set; }
+
+    /// <summary>
+    /// The extra line under a decrease: which stock it takes (untracked first, then the earliest expiry), and for
+    /// "Hết hạn" with expired lots a pointer to Hủy hàng hết hạn, which takes exactly the expired lot. Null when
+    /// the product has no lots or nothing is being taken.
+    /// </summary>
+    public string? FefoHint
+    {
+        get
+        {
+            var draft = Draft;
+            if (Lots is not { Lots.Count: > 0 } lots || draft.Increase || draft.Quantity <= 0 || draft.Blocker is not null)
+            {
+                return null;
+            }
+
+            var expired = lots.Lots.Where(l => l.IsExpired).ToList();
+            if (draft.Reason == StockAdjustmentReason.Expired && expired.Count > 0 && lots.UntrackedQuantity > 0)
+            {
+                return $"⚠ Có {expired.Count} lô đã hết hạn. Điều chỉnh trừ hàng chưa theo lô trước rồi mới đến lô hết hạn – "
+                    + "hãy dùng \"Hủy hàng hết hạn\" ở tab Sắp hết hạn để trừ đúng lô.";
+            }
+
+            return FefoPlan.Describe(FefoPlan.For(lots, draft.Quantity), Product.Unit) is { } plan ? $"Xuất theo FEFO: {plan}" : null;
+        }
+    }
+
     /// <summary>The saved adjustment, once <see cref="SaveAsync"/> succeeded.</summary>
     public StockAdjustmentResult? Adjusted { get; private set; }
 
@@ -79,8 +108,9 @@ public sealed class StockAdjustmentPresenter : Presenter<IStockAdjustmentView>
 
             var sign = draft.Increase ? "+" : "−";
             var low = draft.WillBeLowStock ? "\n⚠ Sau điều chỉnh sản phẩm sẽ dưới định mức tồn kho." : string.Empty;
+            var fefo = FefoHint is { } hint ? $"\n{hint}" : string.Empty;
             var text = $"Tồn: {Qty(Product.StockQuantity)} → {Qty(draft.BalanceAfter)} {Product.Unit} ({sign}{Qty(draft.Quantity)})\n"
-                + $"Giá trị điều chỉnh: {Vnd.Format(draft.CostValue)}{low}";
+                + $"Giá trị điều chỉnh: {Vnd.Format(draft.CostValue)}{low}{fefo}";
             return (text, draft.WillBeLowStock ? Tone.Warning : draft.Increase ? Tone.Success : Tone.Danger);
         }
     }
@@ -98,7 +128,19 @@ public sealed class StockAdjustmentPresenter : Presenter<IStockAdjustmentView>
         ArgumentNullException.ThrowIfNull(product);
         _draft = new StockAdjustmentDraft(product);
         Adjusted = null;
+        Lots = null;
         return this;
+    }
+
+    /// <summary>Loads the product's lots for the FEFO hint; a failure only leaves the hint out.</summary>
+    public async Task LoadLotsAsync()
+    {
+        var productId = Product.ProductId;
+        var result = await UseAsync<IInventoryService, Result<ProductLots>>(inventory => inventory.GetLotsAsync(productId));
+        if (result.IsSuccess && result.Value.ProductId == Product.ProductId)
+        {
+            Lots = result.Value;
+        }
     }
 
     public void SetReason(StockAdjustmentReason reason) => Draft.SetReason(reason);

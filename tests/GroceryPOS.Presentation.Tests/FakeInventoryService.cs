@@ -55,8 +55,51 @@ internal sealed class FakeInventoryService : IInventoryService
     public Task<Result<StockLedger>> GetLedgerAsync(int productId, DateTimeOffset? from = null, DateTimeOffset? to = null, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("The stock card form loads its own data.");
 
-    public Task<Result<ProductLots>> GetLotsAsync(int productId, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("No screen shows lots yet.");
+    public Dictionary<int, ProductLots> Lots { get; } = new();
+    public Error? FailLotsWith { get; set; }
+
+    public Task<Result<ProductLots>> GetLotsAsync(int productId, CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"lots:{productId}");
+        if (FailLotsWith is { } e)
+        {
+            return Task.FromResult(Result.Failure<ProductLots>(e));
+        }
+
+        return Task.FromResult(Lots.TryGetValue(productId, out var lots)
+            ? Result.Success(lots)
+            : Result.Failure<ProductLots>(InventoryErrors.ProductNotFound(productId)));
+    }
+
+    public ExpiryOverview Expiry { get; set; } = new(new DateOnly(2026, 12, 31), 30, []);
+    public Error? FailExpiryWith { get; set; }
+    public Error? FailWriteOffWith { get; set; }
+    public List<LotWriteOffRequest> WriteOffs { get; } = new();
+
+    public Task<Result<ExpiryOverview>> GetExpiringAsync(CancellationToken cancellationToken = default)
+    {
+        Calls.Add("expiry");
+        return Task.FromResult(FailExpiryWith is { } e ? Result.Failure<ExpiryOverview>(e) : Result.Success(Expiry));
+    }
+
+    public Task<Result<LotWriteOffResult>> WriteOffLotsAsync(LotWriteOffRequest request, CancellationToken cancellationToken = default)
+    {
+        Calls.Add($"writeoff:{string.Join(",", request.Lines.Select(l => $"{l.LotId}x{l.Quantity}"))}");
+        WriteOffs.Add(request);
+        if (FailWriteOffWith is { } e)
+        {
+            return Task.FromResult(Result.Failure<LotWriteOffResult>(e));
+        }
+
+        var lines = request.Lines.Select(l =>
+        {
+            var lot = Expiry.Lots.Single(x => x.LotId == l.LotId);
+            return new LotWriteOffLineResult(
+                lot.LotId, lot.ProductId, lot.ProductCode, lot.ProductName, lot.Unit, lot.LotDisplay,
+                l.Quantity, 0, -Math.Round(l.Quantity * lot.CostPrice, 0), lot.Quantity - l.Quantity);
+        }).ToList();
+        return Task.FromResult(Result.Success(new LotWriteOffResult(lines)));
+    }
 
     public async Task<Result<IReadOnlyList<StockItem>>> GetStockListAsync(CancellationToken cancellationToken = default)
     {

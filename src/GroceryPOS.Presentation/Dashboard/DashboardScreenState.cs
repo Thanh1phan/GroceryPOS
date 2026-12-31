@@ -75,6 +75,10 @@ public sealed record DashboardBoard(
     public const string InvoicesCaption = "Hóa đơn hôm nay";
     public const string ProfitCaption = "Lợi nhuận gộp hôm nay";
     public const string RefundCaption = "Tiền hoàn trả hôm nay";
+    public const string ExpiryCaption = "Hạn sử dụng";
+
+    /// <summary>The "Hạn sử dụng" alert card; null when the figures carry no lot data (card hidden).</summary>
+    public DashboardCard? Expiry { get; init; }
 
     /// <param name="data">Today's figures.</param>
     /// <param name="fullName">Signed-in user's name for the greeting (may be null).</param>
@@ -131,8 +135,43 @@ public sealed record DashboardBoard(
                 .ToList(),
             data.TopProductsToday.Count == 0 ? null : $"Top {data.TopProductsToday.Count} theo doanh thu",
             data.LowStockItems.Select(i => new DashboardLowRow(i.ProductCode, i.ProductName, i.StockQuantity, i.MinStockLevel)).ToList(),
-            LowStockSubtitle(data));
+            LowStockSubtitle(data))
+        {
+            Expiry = data.Expiry is { } expiry ? ExpiryCard(expiry) : null,
+        };
     }
+
+    /// <summary>
+    /// Red with the expired lots to pull off the shelf, amber with the lots expiring within the warning window,
+    /// green when none.
+    /// </summary>
+    public static DashboardCard ExpiryCard(ExpiryAlert alert)
+    {
+        ArgumentNullException.ThrowIfNull(alert);
+        if (alert.ExpiredLots > 0)
+        {
+            var also = alert.ExpiringLots > 0 ? $" · thêm {Count(alert.ExpiringLots)} lô sắp hết hạn" : string.Empty;
+            return new DashboardCard(
+                ExpiryCaption,
+                $"{Count(alert.ExpiredLots)} lô đã hết hạn",
+                $"Giá vốn {Vnd.Format(alert.ExpiredValue)} – cần hủy{also}",
+                Tone.Danger);
+        }
+
+        if (alert.ExpiringLots > 0)
+        {
+            var next = alert.NextExpiry is { } date ? $"gần nhất HSD {date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}" : null;
+            return new DashboardCard(
+                ExpiryCaption,
+                $"{Count(alert.ExpiringLots)} lô sắp hết hạn",
+                string.Join(" · ", new[] { $"Trong {alert.WarningDays} ngày tới", next }.Where(t => t is not null)),
+                Tone.Warning);
+        }
+
+        return new DashboardCard(ExpiryCaption, "Không có", $"Không lô nào hết hạn trong {alert.WarningDays} ngày tới", Tone.Success);
+    }
+
+    private static string Count(int value) => value.ToString("#,0", Vnd.Culture);
 
     /// <summary>"14:05" whatever the machine's culture.</summary>
     public static string Time(DateTime time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);

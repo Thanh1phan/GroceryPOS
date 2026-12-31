@@ -42,5 +42,11 @@ public sealed record SalesOptions
     /// </summary>
     public bool RequireOpenShift { get; init; } = true;
 
+    /// <summary>
+    /// Lots expiring within this many days (store calendar, today included) show as "sắp hết hạn" on Tồn kho and
+    /// Tổng quan; lots past their date always show as "đã hết hạn".
+    /// </summary>
+    public int ExpiryWarningDays { get; init; } = 30;
+
     public LoyaltyPolicy Loyalty { get; init; } = LoyaltyPolicy.Default;
 }

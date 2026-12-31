@@ -65,6 +65,7 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
 
     // Bán hàng
     private readonly ModernNumericBox _returnDays;
+    private readonly ModernNumericBox _expiryDays;
     private readonly CheckBox _allowNegativeStock;
     private readonly CheckBox _requireOpenShift;
     private readonly ModernCurrencyBox _varianceThreshold;
@@ -189,7 +190,18 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
         _varianceThreshold = Money(sales, "Lệch két từ mức này phải ghi chú khi kết ca", Col, 100, StoreSettingsValidator.MaxVarianceThreshold);
         _requireOpenShift = new CheckBox { Text = "Bắt buộc mở ca trước khi bán (tiền bán hàng được đối chiếu với két khi kết ca)", AutoSize = true, Location = new Point(Col, 196) };
         _allowNegativeStock = new CheckBox { Text = "Cho bán khi tồn kho không đủ (nhập phiếu nhập hàng sau, tồn kho tạm âm)", AutoSize = true, Location = new Point(Col, 228) };
-        sales.Controls.AddRange([_returnDays, _requireOpenShift, _allowNegativeStock]);
+        Caption(sales, "Cảnh báo hàng sắp hết hạn trước", Col, 268);
+        _expiryDays = new ModernNumericBox
+        {
+            Location = new Point(Col, 290),
+            Width = 160,
+            DecimalPlaces = 0,
+            Minimum = 1,
+            Maximum = StoreSettingsValidator.MaxExpiryWarningDays,
+            SuffixText = "ngày",
+        };
+        Hint(sales, "Lô hàng hết hạn trong số ngày này hiện ở Tồn kho → Sắp hết hạn và trên thẻ \"Hạn sử dụng\" của Tổng quan; lô đã quá hạn luôn hiện để hủy.", Col + 176, 294, FullWidth - 176);
+        sales.Controls.AddRange([_returnDays, _requireOpenShift, _allowNegativeStock, _expiryDays]);
 
         // ---- Giao diện ----------------------------------------------------------------------------
         var themePage = Page("Giao diện", Glyphs.Sun, out var theme);
@@ -255,6 +267,7 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
             [nameof(StoreSettings.PointValueVnd)] = _pointValue,
             [nameof(StoreSettings.ReturnWindowDays)] = _returnDays,
             [nameof(StoreSettings.ShiftVarianceNoteThreshold)] = _varianceThreshold,
+            [nameof(StoreSettings.ExpiryWarningDays)] = _expiryDays,
         };
 
         foreach (var box in new ModernTextBox[] { _name, _address, _phone, _taxCode, _accountNumber, _accountName })
@@ -262,7 +275,7 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
             box.InnerTextBox.TextChanged += (_, _) => OnEdited();
         }
 
-        foreach (var number in new ModernNumericBox[] { _vndPerPoint, _pointValue, _returnDays, _varianceThreshold })
+        foreach (var number in new ModernNumericBox[] { _vndPerPoint, _pointValue, _returnDays, _varianceThreshold, _expiryDays })
         {
             number.ValueChanged += (_, _) => OnEdited();
         }
@@ -343,6 +356,7 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
             _requireOpenShift.Checked = settings.RequireOpenShift;
             _allowNegativeStock.Checked = settings.AllowNegativeStock;
             _varianceThreshold.Value = settings.ShiftVarianceNoteThreshold;
+            _expiryDays.Value = settings.ExpiryWarningDays;
         }
         finally
         {
@@ -368,6 +382,7 @@ internal sealed class SettingsScreen : BaseUserControl, ISettingsView
         RequireOpenShift = _requireOpenShift.Checked,
         AllowNegativeStock = _allowNegativeStock.Checked,
         ShiftVarianceNoteThreshold = _varianceThreshold.ValueOrZero,
+        ExpiryWarningDays = (int)_expiryDays.ValueOrZero,
     };
 
     void ISettingsView.ShowState(SettingsFormState state)

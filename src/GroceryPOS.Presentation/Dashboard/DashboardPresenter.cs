@@ -9,12 +9,15 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace GroceryPOS.Presentation.Dashboard;
 
-/// <summary>Screens the dashboard can open (quick actions, F2, a low-stock row).</summary>
+/// <summary>Screens the dashboard can open (quick actions, F2, a low-stock row, the Hạn sử dụng card).</summary>
 public enum DashboardShortcut
 {
     Pos,
     Purchases,
     Inventory,
+
+    /// <summary>Tồn kho opened on its "Sắp hết hạn" tab.</summary>
+    ExpiringLots,
 }
 
 /// <summary>The Tổng quan screen as seen by its presenter.</summary>

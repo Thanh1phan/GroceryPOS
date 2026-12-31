@@ -30,6 +30,18 @@ public interface IInventoryService
     Task<Result<ProductLots>> GetLotsAsync(int productId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Lots past their expiry date or expiring within <c>SalesOptions.ExpiryWarningDays</c> (Cấu hình), earliest
+    /// first. Requires <c>inventory.view</c>.
+    /// </summary>
+    Task<Result<ExpiryOverview>> GetExpiringAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Hủy hàng hết hạn: writes off the given quantities from exactly these lots (expired or expiring today) as
+    /// "Hết hạn" adjustments, all or nothing. Requires <c>inventory.adjust</c>.
+    /// </summary>
+    Task<Result<LotWriteOffResult>> WriteOffLotsAsync(LotWriteOffRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Every product with stock, minimum level and value at cost, sorted by name. Requires <c>inventory.view</c>
     /// or <c>purchases.manage</c> (the goods receipt editor scans against this list).
     /// </summary>
@@ -219,7 +231,7 @@ public sealed class InventoryService : IInventoryService
         }
 
         var lots = _lots is null ? [] : await _lots.ListOpenByProductsAsync([productId], cancellationToken);
-        var today = StoreCalendar.DateOf(_clock.GetUtcNow(), _options.StoreUtcOffset);
+        var today = Today;
         return new ProductLots(
             product.Id,
             product.Code,
@@ -231,6 +243,144 @@ public sealed class InventoryService : IInventoryService
                 .Select(l => new StockLotDto(
                     l.Id, l.LotNumber, l.ExpiryDate, l.ReceivedAt, l.ReferenceCode, l.ReceivedQuantity, l.Quantity, l.DaysToExpiry(today)))
                 .ToList());
+    }
+
+    public async Task<Result<ExpiryOverview>> GetExpiringAsync(CancellationToken cancellationToken = default)
+    {
+        if (Authorize(Permissions.InventoryView) is { } denied)
+        {
+            return denied;
+        }
+
+        var today = Today;
+        var days = Math.Max(1, _options.ExpiryWarningDays);
+        if (_lots is null)
+        {
+            return new ExpiryOverview(today, days, []);
+        }
+
+        // "Within N days" counts today as day 0: a 30-day window ends 29 days from today.
+        var lots = await _lots.ListExpiringAsync(today.AddDays(days - 1), cancellationToken);
+        IReadOnlyList<ExpiringLotItem> items = lots
+            .Where(l => l.Product is not null && l.ExpiryDate is not null && l.Quantity > 0)
+            .Select(l => new ExpiringLotItem(
+                l.Id,
+                l.ProductId,
+                l.Product!.Code,
+                l.Product.Name,
+                l.Product.Unit,
+                l.Product.IsActive,
+                l.LotNumber,
+                l.ExpiryDate!.Value,
+                l.DaysToExpiry(today)!.Value,
+                l.Quantity,
+                l.Product.CostPrice,
+                l.ReferenceCode,
+                l.ReceivedAt))
+            .OrderBy(i => i.ExpiryDate)
+            .ThenBy(i => i.ProductName, StringComparer.Create(Vnd.Culture, ignoreCase: true))
+            .ThenBy(i => i.LotId)
+            .ToList();
+        return new ExpiryOverview(today, days, items);
+    }
+
+    public async Task<Result<LotWriteOffResult>> WriteOffLotsAsync(LotWriteOffRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (Authorize(Permissions.InventoryAdjust, "Bạn không có quyền hủy hàng hết hạn.") is { } denied)
+        {
+            return denied;
+        }
+
+        if (request.Lines.Count == 0 || _lots is null)
+        {
+            return InventoryErrors.EmptyWriteOff;
+        }
+
+        // Load the lots (tracked), their products and every open lot of those products in one unit of work.
+        var requested = new List<(StockLot Lot, decimal Quantity)>(request.Lines.Count);
+        var seen = new HashSet<int>();
+        foreach (var line in request.Lines)
+        {
+            var lot = await _lots.GetByIdAsync(line.LotId, cancellationToken);
+            if (lot is null || !lot.IsOpen)
+            {
+                return InventoryErrors.LotNotFound(line.LotId);
+            }
+
+            if (!seen.Add(lot.Id))
+            {
+                return InventoryErrors.DuplicateLot(lot.Display);
+            }
+
+            requested.Add((lot, Math.Round(line.Quantity, StockMovement.QuantityDecimals, MidpointRounding.AwayFromZero)));
+        }
+
+        var productIds = requested.Select(r => r.Lot.ProductId).Distinct().ToList();
+        var products = (await _products.GetByIdsAsync(productIds, cancellationToken)).ToDictionary(p => p.Id);
+        var book = await LotBook.LoadAsync(_lots, productIds, cancellationToken);
+        var today = Today;
+
+        // Validate everything before touching any stock.
+        foreach (var (lot, quantity) in requested)
+        {
+            if (!products.ContainsKey(lot.ProductId))
+            {
+                return InventoryErrors.ProductNotFound(lot.ProductId);
+            }
+
+            if (quantity <= 0)
+            {
+                return InventoryErrors.InvalidWriteOffQuantity(lot.Display);
+            }
+
+            if (lot.ExpiryDate is not { } expiry || expiry > today)
+            {
+                return InventoryErrors.LotNotExpired(lot.Display, lot.ExpiryDate ?? DateOnly.MaxValue);
+            }
+
+            if (quantity > lot.Quantity)
+            {
+                return InventoryErrors.LotQuantityChanged(lot.Display, lot.Quantity);
+            }
+        }
+
+        var now = _clock.GetUtcNow();
+        var userId = _currentUser.Session!.UserId;
+        var results = new List<LotWriteOffLineResult>(requested.Count);
+        foreach (var (lot, quantity) in requested)
+        {
+            var product = products[lot.ProductId];
+            var note = Guard.Optional(
+                string.IsNullOrWhiteSpace(request.Note) ? lot.Display : $"{lot.Display} – {request.Note.Trim()}", 500);
+            StockMovement movement;
+            try
+            {
+                movement = StockMovement.Apply(
+                    product, StockMovementType.Adjustment, -quantity, now, userId, reason: StockAdjustmentReason.Expired, note: note);
+            }
+            catch (DomainException ex)
+            {
+                return SaleErrors.From(ex);
+            }
+
+            // The written-off lot first, so exactly that lot shrinks (FEFO would take untracked stock first).
+            book.Consume(movement, [lot]);
+            _movements.Add(movement);
+            results.Add(new LotWriteOffLineResult(
+                lot.Id, product.Id, product.Code, product.Name, product.Unit, lot.Display,
+                quantity, movement.BalanceAfter, movement.CostValue, lot.Quantity));
+            _audit.Record(
+                AuditActions.StockAdjusted,
+                nameof(Product),
+                product.Code,
+                $"{product.Name}: {FormatSigned(movement.Quantity)} {product.Unit} ({StockAdjustmentReason.Expired.DisplayName()}, {lot.Display}), "
+                + $"tồn {FormatQty(movement.BalanceBefore)} → {FormatQty(movement.BalanceAfter)}, giá trị {Vnd.Format(movement.CostValue)}"
+                + (string.IsNullOrWhiteSpace(request.Note) ? string.Empty : $" – {request.Note.Trim()}"));
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        return new LotWriteOffResult(results);
     }
 
     public async Task<Result<StockLedger>> GetLedgerAsync(
@@ -327,6 +477,8 @@ public sealed class InventoryService : IInventoryService
     /// <summary>Stock count code in store-local time, e.g. KK261010-173005.</summary>
     public string StockCountCode(DateTimeOffset now) =>
         StockCountPrefix + now.ToOffset(_options.StoreUtcOffset).ToString("yyMMdd-HHmmss", CultureInfo.InvariantCulture);
+
+    private DateOnly Today => StoreCalendar.DateOf(_clock.GetUtcNow(), _options.StoreUtcOffset);
 
     private Error? Authorize(string permission, string? deniedMessage = null)
     {

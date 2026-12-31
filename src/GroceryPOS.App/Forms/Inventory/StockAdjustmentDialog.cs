@@ -111,6 +111,17 @@ internal sealed class StockAdjustmentDialog : BaseEditDialog, IStockAdjustmentVi
     {
         base.OnShown(e);
         _quantity.Select(); // reason defaults to "Hư hỏng": usually only the quantity is typed
+        LoadLots();
+    }
+
+    /// <summary>Loads the product's lots in the background; the preview then shows the FEFO hint.</summary>
+    private async void LoadLots()
+    {
+        await _presenter.LoadLotsAsync();
+        if (IsAlive)
+        {
+            Render();
+        }
     }
 
     protected override Task<string?> SaveAsync() => _presenter.SaveAsync();

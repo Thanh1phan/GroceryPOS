@@ -1,4 +1,5 @@
 using GroceryPOS.Application.Abstractions;
+using GroceryPOS.Application.Authentication;
 using GroceryPOS.Application.Common;
 using GroceryPOS.Application.Inventory;
 using GroceryPOS.Application.Tests.Fakes;
@@ -229,5 +230,114 @@ public class InventoryServiceTests
 
         Assert.True((await sut.GetStockListAsync()).IsSuccess);
         Assert.Equal("forbidden", (await sut.GetLowStockAsync()).Error.Code);
+    }
+}
+
+public class InventoryExpiryServiceTests
+{
+    private readonly UserSessionStore _session = new();
+    private readonly FakeClock _clock = new(); // 2026-10-08 02:00 UTC = 09:00 in Vietnam
+
+    private InventoryService CreateSut(Sales.SalesOptions? options = null) => new(
+        new InMemoryProductRepository(), new InMemoryStockMovementRepository(), new FakeUnitOfWork(), _session, new RecordingAuditService(), _clock, options);
+
+    private void SignIn(params string[] permissions) =>
+        _session.SignIn(new UserSession(5, "thukho", "Lê Văn C", SystemRoles.Storekeeper, permissions.ToHashSet(), _clock.Now));
+
+    [Fact]
+    public async Task Expiring_list_needs_inventory_view_and_is_empty_without_lot_tracking()
+    {
+        Assert.Equal(AuthErrors.NotAuthenticated, (await CreateSut().GetExpiringAsync()).Error);
+
+        SignIn(Permissions.SalesCreate);
+        Assert.Equal("forbidden", (await CreateSut().GetExpiringAsync()).Error.Code);
+
+        SignIn(Permissions.InventoryView);
+        var overview = await CreateSut(new Sales.SalesOptions { ExpiryWarningDays = 10 }).GetExpiringAsync();
+        Assert.True(overview.IsSuccess);
+        Assert.Equal((new DateOnly(2026, 10, 8), 10), (overview.Value.Today, overview.Value.WarningDays));
+        Assert.Empty(overview.Value.Lots);
+    }
+
+    [Fact]
+    public async Task Write_off_needs_inventory_adjust_and_at_least_one_lot()
+    {
+        var request = new LotWriteOffRequest([new LotWriteOffLine(1, 2)]);
+        SignIn(Permissions.InventoryView);
+        var forbidden = await CreateSut().WriteOffLotsAsync(request);
+        Assert.Equal(("forbidden", "Bạn không có quyền hủy hàng hết hạn."), (forbidden.Error.Code, forbidden.Error.Message));
+
+        SignIn(Permissions.InventoryAdjust);
+        Assert.Equal(InventoryErrors.EmptyWriteOff, (await CreateSut().WriteOffLotsAsync(new LotWriteOffRequest([]))).Error);
+    }
+}
+
+public class ExpiringLotItemTests
+{
+    private static ExpiringLotItem Lot(int days, string? number = "A1", decimal quantity = 3) => new(
+        1, 1, "SP001", "Sữa tươi", "hộp", true, number, new DateOnly(2027, 1, 15), days, quantity, 7_333, "PN270101-0001", DateTimeOffset.UnixEpoch);
+
+    [Theory]
+    [InlineData(-3, "Quá hạn 3 ngày", ExpiringLotItem.ExpiredStatus, true, true)]
+    [InlineData(0, "Hôm nay", ExpiringLotItem.ExpiresTodayStatus, false, true)]
+    [InlineData(12, "Còn 12 ngày", ExpiringLotItem.ExpiringStatus, false, false)]
+    public void Days_status_and_write_off_follow_the_expiry_day(int days, string text, string status, bool expired, bool canWriteOff)
+    {
+        var lot = Lot(days);
+        Assert.Equal((text, status, expired, canWriteOff), (lot.DaysText, lot.StatusName, lot.IsExpired, lot.CanWriteOff));
+    }
+
+    [Fact]
+    public void Value_is_rounded_to_the_dong_and_the_lot_text_drops_a_missing_number()
+    {
+        Assert.Equal(21_999m, Lot(1).CostValue); // 3 × 7.333
+        Assert.Equal(733m, Lot(1, quantity: 0.1m).CostValue); // 733,3
+        Assert.Equal("Lô A1 · HSD 15/01/2027", Lot(1).LotDisplay);
+        Assert.Equal("HSD 15/01/2027", Lot(1, number: null).LotDisplay);
+        Assert.Equal(new DateTime(2027, 1, 15), Lot(1).ExpiryDateTime);
+    }
+
+    [Fact]
+    public void Overview_splits_expired_from_expiring_counts_and_values()
+    {
+        var overview = new ExpiryOverview(new DateOnly(2027, 1, 1), 30, [Lot(-1), Lot(0), Lot(5, quantity: 1)]);
+        Assert.Equal((1, 2), (overview.ExpiredCount, overview.ExpiringCount));
+        Assert.Equal((21_999m, 21_999m + 7_333m), (overview.ExpiredValue, overview.ExpiringValue));
+        Assert.Single(overview.Expired);
+        Assert.Equal(0m, new LotWriteOffResult([]).TotalValue);
+    }
+}
+
+public class FefoPlanTests
+{
+    private static StockLotDto Lot(int id, string? number, DateOnly? expiry, decimal quantity, int days = 10) =>
+        new(id, number, expiry, DateTimeOffset.UnixEpoch.AddDays(id), "PN1", quantity, quantity, expiry is null ? null : days);
+
+    private static ProductLots Product(decimal stock, decimal untracked, params StockLotDto[] lots) =>
+        new(1, "SP001", "Sữa", "hộp", stock, untracked, lots);
+
+    [Fact]
+    public void Untracked_stock_goes_first_then_the_earliest_expiry_and_dateless_lots_last()
+    {
+        var lots = Product(12, 2,
+            Lot(1, "NODATE", null, 3),
+            Lot(2, "LATE", new DateOnly(2027, 3, 1), 4),
+            Lot(3, "SOON", new DateOnly(2027, 1, 10), 3, days: -2));
+
+        var plan = FefoPlan.For(lots, 8);
+
+        Assert.Equal([(null, 2m), ("SOON", 3m), ("LATE", 3m)], plan.Select(t => (t.Lot?.LotNumber, t.Quantity)));
+        Assert.Equal("2 hộp chưa theo lô, 3 hộp Lô SOON · HSD 10/01/2027 (đã hết hạn), 3 hộp Lô LATE · HSD 01/03/2027", FefoPlan.Describe(plan, "hộp"));
+        Assert.Equal(12m, FefoPlan.For(lots, 100).Sum(t => t.Quantity));
+    }
+
+    [Fact]
+    public void Nothing_to_say_when_no_lot_is_touched_or_nothing_is_taken()
+    {
+        var lots = Product(12, 5, Lot(1, "A", new DateOnly(2027, 3, 1), 7));
+        Assert.Null(FefoPlan.Describe(FefoPlan.For(lots, 5), "hộp")); // all untracked
+        Assert.Empty(FefoPlan.For(lots, 0));
+        Assert.Empty(FefoPlan.For(lots, -1));
+        Assert.Equal(0.5m, FefoPlan.For(lots, 5.5m)[1].Quantity);
     }
 }

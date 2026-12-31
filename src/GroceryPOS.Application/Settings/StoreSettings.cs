@@ -54,6 +54,9 @@ public sealed record StoreSettings
 
     public decimal ShiftVarianceNoteThreshold { get; init; } = SalesOptions.Default.ShiftVarianceNoteThreshold;
 
+    /// <summary>Days before the expiry date at which a lot shows as "sắp hết hạn".</summary>
+    public int ExpiryWarningDays { get; init; } = SalesOptions.Default.ExpiryWarningDays;
+
     public bool LoyaltyEarningEnabled => VndPerPoint > 0;
 
     public bool LoyaltyRedeemingEnabled => PointValueVnd > 0;
@@ -81,6 +84,7 @@ public sealed record StoreSettings
             AllowNegativeStock = sales.AllowNegativeStock,
             RequireOpenShift = sales.RequireOpenShift,
             ShiftVarianceNoteThreshold = sales.ShiftVarianceNoteThreshold,
+            ExpiryWarningDays = sales.ExpiryWarningDays,
         };
     }
 
@@ -114,6 +118,7 @@ public sealed record StoreSettings
             AllowNegativeStock = AllowNegativeStock,
             RequireOpenShift = RequireOpenShift,
             ShiftVarianceNoteThreshold = ShiftVarianceNoteThreshold,
+            ExpiryWarningDays = ExpiryWarningDays,
         };
     }
 
