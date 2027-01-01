@@ -232,6 +232,8 @@ internal sealed class TestHost : IDisposable
         services.AddScoped<IProductService>(sp => sp.GetRequiredService<FakeProductService>());
         services.AddScoped<IProductImportExportAppService>(sp => sp.GetRequiredService<FakeProductService>());
         services.AddTransient<IValidator<SaveProductRequest>, SaveProductRequestValidator>();
+        services.AddSingleton(Labels);
+        services.AddScoped<GroceryPOS.Application.Catalog.Labels.IBarcodeLabelService>(sp => sp.GetRequiredService<FakeBarcodeLabelService>());
         services.AddSingleton(ProductUnits);
         services.AddScoped<IProductUnitService>(sp => sp.GetRequiredService<FakeProductUnitService>());
         services.AddSingleton(PriceHistory);
@@ -290,6 +292,8 @@ internal sealed class TestHost : IDisposable
     public FakeCategoryService Categories { get; } = new();
 
     public FakeProductUnitService ProductUnits { get; } = new();
+
+    public FakeBarcodeLabelService Labels { get; } = new();
 
     public FakeRoleService Roles { get; } = new();
 

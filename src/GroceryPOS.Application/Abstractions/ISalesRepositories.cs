@@ -19,6 +19,9 @@ public interface IProductRepository : IRepository<Product>
 
     /// <summary>Active products whose stock is at or below their minimum level.</summary>
     Task<IReadOnlyList<Product>> ListLowStockAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Every product and pack-unit barcode starting with <paramref name="prefix"/> (in-store code numbering).</summary>
+    Task<IReadOnlyList<string>> ListBarcodesStartingWithAsync(string prefix, CancellationToken cancellationToken = default);
 }
 
 public interface ICategoryRepository : IRepository<Category>

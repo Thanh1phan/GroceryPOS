@@ -58,6 +58,10 @@ public sealed class ProductListPresenterTests
             Reloads++;
             return Task.CompletedTask;
         }
+
+        public List<IReadOnlyList<int>> LabelsFor { get; } = new();
+
+        public void OpenLabels(IReadOnlyList<int> productIds) => LabelsFor.Add(productIds);
     }
 
     internal static readonly ProductListItem Milk = new(7, "SUA01", "8934673123457", "Sữa tươi Vinamilk 180ml", 1, "Sữa", "hộp", 6_500, 8_000, 8, 48, 12, true);
@@ -358,5 +362,16 @@ public sealed class ProductListPresenterTests
         Assert.Empty(view.Questions);
         Assert.Equal(2, view.Successes.Count);
         Assert.Equal(2, view.Reloads);
+    }
+
+    [Fact]
+    public void In_tem_ma_vach_opens_with_the_selected_product_or_an_empty_list_even_without_manage()
+    {
+        var (_, presenter, view) = Create(canManage: false);
+
+        presenter.PrintLabels(Milk);
+        presenter.PrintLabels(null);
+
+        Assert.Equal([[7], []], view.LabelsFor.Select(ids => ids.ToArray()));
     }
 }

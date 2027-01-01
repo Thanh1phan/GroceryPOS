@@ -36,7 +36,8 @@ internal sealed class ProductEditForm : BaseEditDialog, IProductEditView
         var canChangePrice = presenter.CanChangePrice;
 
         _code = AddField("Mã sản phẩm", new ModernTextBox { Text = product?.Code ?? string.Empty, ReadOnly = !presenter.IsNew, PlaceholderText = "vd: SUA01" });
-        _barcode = AddField("Mã vạch", new ModernTextBox { Text = product?.Barcode ?? string.Empty, PlaceholderText = "Quét hoặc nhập – không bắt buộc", IconGlyph = Glyphs.Barcode });
+        _barcode = AddField("Mã vạch", new ModernTextBox { Text = product?.Barcode ?? string.Empty, PlaceholderText = "Quét hoặc nhập – không bắt buộc", IconGlyph = Glyphs.Barcode, TrailingGlyph = Glyphs.Add, HelperText = ProductEditPresenter.BarcodeHelperText });
+        _barcode.TrailingIconClick += async (_, _) => await _presenter.SuggestBarcodeAsync();
         _name = AddField("Tên sản phẩm", new ModernTextBox { Text = product?.Name ?? string.Empty, PlaceholderText = "vd: Sữa tươi Vinamilk 180ml" }, fullWidth: true);
         _category = AddField("Danh mục", new ModernComboBox { DisplayMember = nameof(CategoryDto.Name), ValueMember = nameof(CategoryDto.Id) }, trackAs: CategoryKey);
         _unit = AddField("Đơn vị tính", new ModernTextBox { Text = product?.Unit ?? string.Empty, PlaceholderText = "cái, chai, hộp, kg…" });
@@ -79,6 +80,12 @@ internal sealed class ProductEditForm : BaseEditDialog, IProductEditView
     string IProductEditView.Code => _code.Text;
 
     string IProductEditView.Barcode => _barcode.Text;
+
+    void IProductEditView.SetBarcode(string barcode)
+    {
+        _barcode.Text = barcode;
+        _barcode.Focus();
+    }
 
     string IProductEditView.ProductName => _name.Text;
 

@@ -26,16 +26,30 @@ public static class Barcode
             return false;
         }
 
+        return CheckDigit(code[..^1]) == code[^1];
+    }
+
+    /// <summary>
+    /// The GTIN check digit for <paramref name="digits"/> (the code without its check digit): mod-10 with weights
+    /// 3/1 from the right.
+    /// </summary>
+    public static char CheckDigit(string digits)
+    {
+        ArgumentNullException.ThrowIfNull(digits);
+        if (digits.Length == 0 || !digits.All(char.IsAsciiDigit))
+        {
+            throw new ArgumentException("Check digits are computed over decimal digits only.", nameof(digits));
+        }
+
         var sum = 0;
         var weight = 3;
-        for (var i = code.Length - 2; i >= 0; i--)
+        for (var i = digits.Length - 1; i >= 0; i--)
         {
-            sum += (code[i] - '0') * weight;
+            sum += (digits[i] - '0') * weight;
             weight = weight == 3 ? 1 : 3;
         }
 
-        var check = (10 - sum % 10) % 10;
-        return check == code[^1] - '0';
+        return (char)('0' + ((10 - (sum % 10)) % 10));
     }
 
     /// <summary>Acceptable barcode: GTIN-shaped codes must have a valid check digit; others just need sane characters.</summary>

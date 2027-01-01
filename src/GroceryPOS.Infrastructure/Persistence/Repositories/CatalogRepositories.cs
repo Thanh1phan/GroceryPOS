@@ -35,6 +35,20 @@ internal sealed class ProductRepository : EfRepository<Product>, IProductReposit
     public Task<Product?> GetByBarcodeAsync(string barcode, CancellationToken cancellationToken = default) =>
         Query.FirstOrDefaultAsync(p => p.Barcode == barcode || p.Units.Any(u => u.Barcode == barcode), cancellationToken);
 
+    public async Task<IReadOnlyList<string>> ListBarcodesStartingWithAsync(string prefix, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(prefix);
+        var products = await Set.AsNoTracking()
+            .Where(p => p.Barcode != null && p.Barcode.StartsWith(prefix))
+            .Select(p => p.Barcode!)
+            .ToListAsync(cancellationToken);
+        var units = await Context.Set<ProductUnit>().AsNoTracking()
+            .Where(u => u.Barcode != null && u.Barcode.StartsWith(prefix))
+            .Select(u => u.Barcode!)
+            .ToListAsync(cancellationToken);
+        return [.. products, .. units];
+    }
+
     public Task<Product?> GetByCodeAsync(string code, CancellationToken cancellationToken = default)
     {
         var normalized = code.Trim().ToUpperInvariant();

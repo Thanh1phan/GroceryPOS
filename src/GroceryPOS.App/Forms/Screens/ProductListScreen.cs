@@ -51,6 +51,7 @@ internal sealed class ProductListScreen : BaseListView<ProductListItem>, IProduc
             _presenter.ToggleActiveAsync);
         AddCommand(new ListCommand<ProductListItem>("Đơn vị quy đổi") { Allowed = canManage }, _presenter.EditUnitsAsync);
         AddCommand(new ListCommand<ProductListItem>("Lịch sử giá"), _presenter.ShowPriceHistory, ButtonVariant.Ghost, Glyphs.History);
+        AddCommand(new ListCommand<ProductListItem>("In tem mã vạch"), () => _presenter.PrintLabels(Grid.GetSelected<ProductListItem>()), ButtonVariant.Ghost, Glyphs.Print);
         AddCommand(new ListCommand<ProductListItem>(ProductListPresenter.ImportTitle) { Allowed = canManage }, _presenter.ImportAsync);
         AddCommand(new ListCommand<ProductListItem>(ProductListPresenter.ExportTitle) { Allowed = canManage }, _presenter.ExportAsync);
     }
@@ -78,6 +79,12 @@ internal sealed class ProductListScreen : BaseListView<ProductListItem>, IProduc
     {
         using var dialog = new ProductUnitsForm(_services.GetRequiredService<ProductUnitsPresenter>().For(product));
         return dialog.ShowDialog(this) == DialogResult.OK;
+    }
+
+    void IProductListView.OpenLabels(IReadOnlyList<int> productIds)
+    {
+        using var dialog = new BarcodeLabelForm(_services, _services.GetRequiredService<BarcodeLabelPresenter>().For(productIds));
+        dialog.ShowDialog(this);
     }
 
     string? IProductListView.PickImportFile()

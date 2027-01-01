@@ -16,7 +16,12 @@ internal static class UiPreferences
     private static string FilePath = string.Empty;
     private static Data Current = new(ThemeMode.Light.ToString());
 
-    private sealed record Data(string Theme, string? LastUsername = null);
+    private sealed record Data(
+        string Theme,
+        string? LastUsername = null,
+        string? LabelPaper = null,
+        string? LabelPrinterA4 = null,
+        string? LabelPrinterRoll = null);
 
     /// <summary>The account that last signed in on this machine (pre-filled on the sign-in window).</summary>
     public static string? LastUsername => Current.LastUsername;
@@ -53,6 +58,29 @@ internal static class UiPreferences
             Save(Current with { LastUsername = username });
         }
     }
+
+    /// <summary>Paper last used for barcode labels on this machine (A4 by default).</summary>
+    public static GroceryPOS.Application.Catalog.Labels.LabelPaper LabelPaper =>
+        Enum.TryParse<GroceryPOS.Application.Catalog.Labels.LabelPaper>(Current.LabelPaper, out var paper)
+            ? paper
+            : GroceryPOS.Application.Catalog.Labels.LabelPaper.A4Sheet;
+
+    /// <summary>The printer last chosen for <paramref name="paper"/> (the label printer is rarely the default printer).</summary>
+    public static string? LabelPrinterFor(GroceryPOS.Application.Catalog.Labels.LabelPaper paper) =>
+        paper == GroceryPOS.Application.Catalog.Labels.LabelPaper.Roll40x30 ? Current.LabelPrinterRoll : Current.LabelPrinterA4;
+
+    public static void RememberLabelPaper(GroceryPOS.Application.Catalog.Labels.LabelPaper paper)
+    {
+        if (Current.LabelPaper != paper.ToString())
+        {
+            Save(Current with { LabelPaper = paper.ToString() });
+        }
+    }
+
+    public static void RememberLabelPrinter(GroceryPOS.Application.Catalog.Labels.LabelPaper paper, string printerName) =>
+        Save(paper == GroceryPOS.Application.Catalog.Labels.LabelPaper.Roll40x30
+            ? Current with { LabelPrinterRoll = printerName }
+            : Current with { LabelPrinterA4 = printerName });
 
     private static void Save(Data data)
     {

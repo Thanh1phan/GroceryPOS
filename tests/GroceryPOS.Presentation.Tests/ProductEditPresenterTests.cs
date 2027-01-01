@@ -31,6 +31,8 @@ public sealed class ProductEditPresenterTests
 
         public void FocusField(string field) => Focused.Add(field);
 
+        public void SetBarcode(string barcode) => Barcode = barcode;
+
         public void Fill(ProductDetail p)
         {
             Code = p.Code;
@@ -231,5 +233,33 @@ public sealed class ProductEditPresenterTests
 
         Assert.Equal("Mã sản phẩm đã tồn tại.", await presenter.SaveAsync());
         Assert.Empty(view.Focused);
+    }
+
+    [Fact]
+    public async Task Tao_ma_fills_an_empty_barcode_with_the_next_in_store_code()
+    {
+        var (host, presenter, view) = Create();
+        host.Labels.Add(new GroceryPOS.Application.Catalog.Labels.LabelProduct(1, "A", "A", "cái", 1, GroceryPOS.Domain.Catalog.InStoreBarcode.Create(3), 0, true));
+
+        await presenter.SuggestBarcodeAsync();
+
+        Assert.Equal(GroceryPOS.Domain.Catalog.InStoreBarcode.Create(4), view.Barcode);
+    }
+
+    [Fact]
+    public async Task Tao_ma_never_replaces_a_typed_barcode_and_shows_a_refusal()
+    {
+        var (host, presenter, view) = Create();
+        view.Barcode = "8934673123457";
+        await presenter.SuggestBarcodeAsync();
+        Assert.Equal("8934673123457", view.Barcode);
+        Assert.Single(view.Infos);
+        Assert.Empty(host.Labels.Calls);
+
+        view.Barcode = " ";
+        host.Labels.FailWith = GroceryPOS.Application.Common.Error.Forbidden("Bạn không có quyền tạo mã vạch cho sản phẩm.");
+        await presenter.SuggestBarcodeAsync();
+        Assert.Equal(" ", view.Barcode);
+        Assert.Equal(["Bạn không có quyền tạo mã vạch cho sản phẩm."], view.Warnings);
     }
 }

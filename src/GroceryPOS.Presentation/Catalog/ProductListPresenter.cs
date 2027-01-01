@@ -36,6 +36,9 @@ public interface IProductListView : IView
 
     /// <summary>Reloads the list (keeps the selection by key).</summary>
     Task ReloadAsync();
+
+    /// <summary>Opens In tem mã vạch with <paramref name="productIds"/> already listed.</summary>
+    void OpenLabels(IReadOnlyList<int> productIds);
 }
 
 /// <summary>
@@ -114,6 +117,9 @@ public sealed class ProductListPresenter : Presenter<IProductListView>
 
         await OpenEditorAsync(detail.Value, hasUnits: !string.IsNullOrWhiteSpace(product.UnitsText));
     }
+
+    /// <summary>In tem mã vạch for the selected product (more can be added in the dialog). Open to everyone who sees the list.</summary>
+    public void PrintLabels(ProductListItem? product) => View.OpenLabels(product is null ? Array.Empty<int>() : [product.Id]);
 
     public void ShowPriceHistory(ProductListItem product)
     {

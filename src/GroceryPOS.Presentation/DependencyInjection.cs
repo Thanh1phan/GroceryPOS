@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddTransient<ProductListPresenter>();
         services.AddTransient<ProductEditPresenter>();
         services.AddTransient<ProductUnitsPresenter>();
+        services.AddTransient<BarcodeLabelPresenter>();
         services.AddTransient<PriceHistoryPresenter>();
         services.AddTransient<PromotionListPresenter>();
         services.AddTransient<PromotionEditPresenter>();

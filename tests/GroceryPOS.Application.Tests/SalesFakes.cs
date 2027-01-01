@@ -59,6 +59,14 @@ internal sealed class InMemoryProductRepository : InMemoryRepository<Product>, I
 
     public Task<IReadOnlyList<Product>> ListLowStockAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<Product>>(Items.Where(p => p.IsActive && p.IsLowStock).ToList());
+
+    public Task<IReadOnlyList<string>> ListBarcodesStartingWithAsync(string prefix, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<string>>(Items
+            .Select(p => p.Barcode)
+            .Concat(Items.SelectMany(p => p.Units).Select(u => u.Barcode))
+            .OfType<string>()
+            .Where(b => b.StartsWith(prefix, StringComparison.Ordinal))
+            .ToList());
 }
 
 internal sealed class InMemoryStockMovementRepository : InMemoryRepository<StockMovement>, IStockMovementRepository

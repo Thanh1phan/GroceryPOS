@@ -1,6 +1,7 @@
 using FluentValidation;
 using GroceryPOS.Application.Abstractions;
 using GroceryPOS.Application.Catalog;
+using GroceryPOS.Application.Catalog.Labels;
 using GroceryPOS.Application.Common;
 using GroceryPOS.Domain.Catalog;
 using GroceryPOS.Domain.Identity;
@@ -49,6 +50,9 @@ public interface IProductEditView : IView
 
     /// <summary>Moves focus to the field for <paramref name="field"/>.</summary>
     void FocusField(string field);
+
+    /// <summary>Puts a generated in-store code into the barcode box.</summary>
+    void SetBarcode(string barcode);
 }
 
 /// <summary>
@@ -108,6 +112,38 @@ public sealed class ProductEditPresenter : Presenter<IProductEditView>
     {
         var pricesTouched = Product is null || costPrice != Product.CostPrice || sellPrice != Product.SellPrice;
         return pricesTouched && sellPrice > 0 && Margin(costPrice, sellPrice).Tone == PriceMarginTone.Loss;
+    }
+
+    public const string BarcodeHelperText = "Hàng không có mã vạch: bấm + để tạo mã nội bộ (20…).";
+
+    /// <summary>
+    /// Fills an empty barcode box with the next in-store EAN-13 (20…). A code already typed or scanned is never
+    /// replaced. The code is only a suggestion until saved – saving checks it is still free.
+    /// </summary>
+    public async Task SuggestBarcodeAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(View.Barcode))
+        {
+            View.ShowInfo("Sản phẩm đã có mã vạch. Xóa mã cũ nếu muốn tạo mã nội bộ.", Title);
+            return;
+        }
+
+        var result = await UseAsync<IBarcodeLabelService, Result<string>>(s => s.SuggestInStoreBarcodeAsync());
+        if (!ViewAlive)
+        {
+            return;
+        }
+
+        if (result.IsFailure)
+        {
+            View.ShowWarning(result.Error.Message, Title);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(View.Barcode))
+        {
+            View.SetBarcode(result.Value);
+        }
     }
 
     /// <summary>Loads the category list into the view; returns the message for the error banner, or null.</summary>
