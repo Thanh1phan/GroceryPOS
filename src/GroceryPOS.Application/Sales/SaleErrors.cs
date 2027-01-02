@@ -14,6 +14,9 @@ public static class SaleErrors
 
     public static readonly Error CustomerNotFound = Error.NotFound("Không tìm thấy khách hàng.");
 
+    public static readonly Error NoOpenShiftForCashVoid =
+        Error.Conflict("Bạn chưa mở ca nên không thể hủy hóa đơn đã thu tiền mặt (tiền trả lại khách phải ra từ két của một ca). Vui lòng mở ca trước khi hủy.");
+
     public static readonly Error NoOpenShift = Error.Conflict("Bạn chưa mở ca bán hàng. Vui lòng mở ca trước khi thanh toán.");
 
     public static readonly Error SaleNotFound = Error.NotFound("Không tìm thấy hóa đơn.");

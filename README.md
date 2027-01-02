@@ -20,7 +20,7 @@ tests/
   GroceryPOS.Application.Tests  Application tests (auth, checkout, POS cart, returns, shifts, POS lookup, inventory, purchasing, reports, formatting)
   GroceryPOS.UI.Controls.Tests  Theme & input core tests (color math, WCAG contrast, state colors, number/date parsing, date presets, accent-insensitive matching, grid search/sort/paging, pager links, badge/avatar/trend/surface colors, sidebar menu filtering & layout, tab strip overflow, toast queue & layout, dialog specs, busy-overlay timing, load sequencing, dirty tracking, edit-dialog field grid, list command rules)
   GroceryPOS.Presentation.Tests  Presenter tests with fake views and a real DI container (permissions, add/edit flow, stop/resume feedback, validation, closed-view safety)
-  GroceryPOS.Infrastructure.Tests  Persistence tests on in-memory SQLite (migrations, round-trips, model/migration drift, DI composition, logging)
+  GroceryPOS.Infrastructure.Tests  Persistence tests on in-memory SQLite (migrations, round-trips, model/migration drift, DI composition, logging) and on a SQLite file through the real container – including `BusinessDayTests`, a whole store day with reconciliation checks after every step
 .github/workflows/ci.yml     CI: Linux build + tests, Windows publish + installer artifacts
 build/                       publish.ps1 / publish.sh (release builds), make_icon.py
 installer/                   GroceryPOS.iss (Inno Setup installer)

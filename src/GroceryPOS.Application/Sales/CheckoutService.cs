@@ -243,6 +243,15 @@ public sealed class CheckoutService : ICheckoutService
             return SaleErrors.SaleNotFound;
         }
 
+        // The cash handed back comes out of a drawer, and a shift counts voids by the user who made them: without an
+        // open shift that money would be missing from every count (the cashier who took it would be short).
+        if (sale.Status == SaleStatus.Completed && sale.CashPaid - sale.ChangeDue > 0
+            && _options.RequireOpenShift && _shifts is not null
+            && await _shifts.GetOpenByUserAsync(session.UserId, cancellationToken) is null)
+        {
+            return SaleErrors.NoOpenShiftForCashVoid;
+        }
+
         var now = _clock.GetUtcNow();
         try
         {

@@ -140,13 +140,35 @@ public class CustomerDebtServiceTests
         await Debts(ShiftOptional).CollectAsync(new CustomerPaymentRequest(_neighbour.Id, 100_000)); // debt 200.000
         SignIn(Permissions.SalesVoid);
 
-        var result = await Checkout().VoidAsync(sale.Value.SaleId, "Bán nhầm");
+        var result = await Checkout(ShiftOptional).VoidAsync(sale.Value.SaleId, "Bán nhầm");
 
         Assert.True(result.IsSuccess);
         Assert.Equal(0m, _neighbour.DebtBalance);
         var reversal = _journal.All.Single(t => t.Kind == CustomerDebtKind.SaleVoid);
         Assert.Equal(-200_000m, reversal.Amount);
         Assert.Contains("cần hoàn lại cho khách", _audit.Entries.Single(e => e.Action == AuditActions.SaleVoided).Details);
+    }
+
+    [Fact]
+    public async Task Void_of_an_invoice_with_drawer_cash_needs_the_voiders_open_shift_and_changes_nothing_without_it()
+    {
+        var withCash = await SellOnAccountAsync(bags: 1, cash: 30_000);      // 30.000 in the drawer, 150.000 on account
+        var onAccount = await SellOnAccountAsync(bags: 1, cash: 0);          // no cash at all → debt 330.000
+        SignIn(Permissions.SalesVoid);
+
+        var refused = await Checkout().VoidAsync(withCash.Value.SaleId, "Bán nhầm");
+        Assert.Equal(SaleErrors.NoOpenShiftForCashVoid, refused.Error);
+        Assert.Equal(SaleStatus.Completed, _sales.All.Single(s => s.Id == withCash.Value.SaleId).Status);
+        Assert.Equal(330_000m, _neighbour.DebtBalance);
+        Assert.DoesNotContain(_audit.Entries, e => e.Action == AuditActions.SaleVoided);
+
+        // Nothing leaves the drawer: no shift needed.
+        Assert.True((await Checkout().VoidAsync(onAccount.Value.SaleId, "Bán nhầm")).IsSuccess);
+        Assert.Equal(150_000m, _neighbour.DebtBalance);
+
+        OpenShift();
+        Assert.True((await Checkout().VoidAsync(withCash.Value.SaleId, "Bán nhầm")).IsSuccess);
+        Assert.Equal(0m, _neighbour.DebtBalance);
     }
 
     [Fact]
